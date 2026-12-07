@@ -11,13 +11,15 @@ class CfgPatches
 			"DZ_Scripts",
 			"DZ_Gear_Consumables",
 			"DZ_Vehicles_Parts",
+			"JM_CF_Scripts",
 			"YRTSK_Predator_FREE",
 			"YRTSK_Cyber_Cat_Main",
 			"YRTSK_DESTINY_Pack",
 			"YRTSK_DEST_Pack_4_Main",
 			"YRTSK_DEST_Eidolon_Main",
 			"YRTSK_ItemPack_Main",
-			"YRTSK_Jetpack_Main"
+			"YRTSK_Jetpack_Main",
+			"KCG_Battery"
 		};
 	};
 };
@@ -27,6 +29,7 @@ class CfgMods
 	class DZ_WS_Gear_Enhancements
 	{
 		type = "mod";
+		inputs = "DZ_WS_Gear_Enhancements\Predator\Inputs.xml";
 		dependencies[] = {"Game", "World", "Mission"};
 		class defs
 		{
@@ -54,6 +57,52 @@ class CfgMods
 			};
 		};
 	};
+};
+
+class CfgSoundShaders
+{
+	class DZ_WS_Predator_EffectFree_Whisper_SoundShader
+	{
+		samples[] = {{"DZ_WS_Gear_Enhancements\Predator\Sounds\effect_free", 1}};
+		volume = 1;
+		range = 8;
+	};
+	class DZ_WS_Predator_EffectFree_Talk_SoundShader: DZ_WS_Predator_EffectFree_Whisper_SoundShader { range = 30; };
+	class DZ_WS_Predator_EffectFree_Shout_SoundShader: DZ_WS_Predator_EffectFree_Whisper_SoundShader { range = 50; };
+	class DZ_WS_Predator_Effect_Whisper_SoundShader: DZ_WS_Predator_EffectFree_Whisper_SoundShader
+	{
+		samples[] = {{"DZ_WS_Gear_Enhancements\Predator\Sounds\effect", 1}};
+	};
+	class DZ_WS_Predator_Effect_Talk_SoundShader: DZ_WS_Predator_Effect_Whisper_SoundShader { range = 30; };
+	class DZ_WS_Predator_Effect_Shout_SoundShader: DZ_WS_Predator_Effect_Whisper_SoundShader { range = 50; };
+	class DZ_WS_Predator_Roar_Whisper_SoundShader: DZ_WS_Predator_EffectFree_Whisper_SoundShader
+	{
+		samples[] = {{"DZ_WS_Gear_Enhancements\Predator\Sounds\roar", 1}};
+	};
+	class DZ_WS_Predator_Roar_Talk_SoundShader: DZ_WS_Predator_Roar_Whisper_SoundShader { range = 30; };
+	class DZ_WS_Predator_Roar_Shout_SoundShader: DZ_WS_Predator_Roar_Whisper_SoundShader { range = 50; };
+};
+
+class CfgSoundSets
+{
+	class DZ_WS_Predator_EffectFree_Whisper_SoundSet
+	{
+		soundShaders[] = {"DZ_WS_Predator_EffectFree_Whisper_SoundShader"};
+		volumeFactor = 2.03125;
+		frequencyFactor = 1;
+		volumeCurve = "defaultAmpAttenuationCurve";
+		spatial = 1;
+		doppler = 0;
+		loop = 0;
+	};
+	class DZ_WS_Predator_EffectFree_Talk_SoundSet: DZ_WS_Predator_EffectFree_Whisper_SoundSet { soundShaders[] = {"DZ_WS_Predator_EffectFree_Talk_SoundShader"}; volumeFactor = 1.5625; };
+	class DZ_WS_Predator_EffectFree_Shout_SoundSet: DZ_WS_Predator_EffectFree_Whisper_SoundSet { soundShaders[] = {"DZ_WS_Predator_EffectFree_Shout_SoundShader"}; volumeFactor = 1.5625; };
+	class DZ_WS_Predator_Effect_Whisper_SoundSet: DZ_WS_Predator_EffectFree_Whisper_SoundSet { soundShaders[] = {"DZ_WS_Predator_Effect_Whisper_SoundShader"}; };
+	class DZ_WS_Predator_Effect_Talk_SoundSet: DZ_WS_Predator_EffectFree_Whisper_SoundSet { soundShaders[] = {"DZ_WS_Predator_Effect_Talk_SoundShader"}; volumeFactor = 1.5625; };
+	class DZ_WS_Predator_Effect_Shout_SoundSet: DZ_WS_Predator_EffectFree_Whisper_SoundSet { soundShaders[] = {"DZ_WS_Predator_Effect_Shout_SoundShader"}; volumeFactor = 1.5625; };
+	class DZ_WS_Predator_Roar_Whisper_SoundSet: DZ_WS_Predator_EffectFree_Whisper_SoundSet { soundShaders[] = {"DZ_WS_Predator_Roar_Whisper_SoundShader"}; };
+	class DZ_WS_Predator_Roar_Talk_SoundSet: DZ_WS_Predator_EffectFree_Whisper_SoundSet { soundShaders[] = {"DZ_WS_Predator_Roar_Talk_SoundShader"}; volumeFactor = 1.5625; };
+	class DZ_WS_Predator_Roar_Shout_SoundSet: DZ_WS_Predator_EffectFree_Whisper_SoundSet { soundShaders[] = {"DZ_WS_Predator_Roar_Shout_SoundShader"}; volumeFactor = 1.5625; };
 };
 
 class CfgSlots
@@ -112,6 +161,14 @@ class CfgVehicles
 	class CarBattery: Inventory_Base
 	{
 		inventorySlot[] += {"DZ_WS_Predator_ClimateBattery"};
+	};
+	class KCG_T_Battery9V: Inventory_Base
+	{
+		delete inventorySlot;
+	};
+	class KCG_T_Battery9V_Super: KCG_T_Battery9V
+	{
+		delete inventorySlot;
 	};
 	class YRTSK_ItemPack_GasFilter: Inventory_Base
 	{

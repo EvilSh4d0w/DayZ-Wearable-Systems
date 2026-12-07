@@ -1,6 +1,6 @@
 class DZ_WS_PredatorClimate
 {
-	static const float ENERGY_PER_SECOND = 50.0 / 1800.0;
+	static const float ENERGY_PER_SECOND = 0.027777778;
 	static const float STANDBY_FRACTION = 0.01;
 
 	static ItemBase GetBattery(PlayerBase player)
@@ -17,7 +17,7 @@ class DZ_WS_PredatorClimate
 			return null;
 
 		string type = battery.GetType();
-		if (type != "Battery9V" && type != "CarBattery" && type != "YRTSK_ItemPack_Battery" && type != "YRTSK_Jetpack_Battery")
+		if (type != "Battery9V" && type != "CarBattery" && type != "KCG_T_Battery9V" && type != "KCG_T_Battery9V_Super" && type != "YRTSK_ItemPack_Battery" && type != "YRTSK_Jetpack_Battery")
 			return null;
 
 		return battery;
@@ -35,6 +35,20 @@ class DZ_WS_PredatorClimate
 			return 0;
 		}
 		return energy.GetEnergy();
+	}
+
+	static float GetMaxCharge(ItemBase battery)
+	{
+		if (battery.GetType() == "YRTSK_Jetpack_Battery")
+			return battery.GetQuantityMax();
+
+		ComponentEnergyManager energy = battery.GetCompEM();
+		if (!energy)
+		{
+			Error("[DZ_WS_Predator] Climate battery has no energy manager: " + battery.GetType());
+			return 0;
+		}
+		return energy.GetEnergyMax();
 	}
 
 	static bool ConsumeCharge(ItemBase battery, float amount)
@@ -80,6 +94,16 @@ modded class Environment
 		return m_DZ_WS_ClimateDemand;
 	}
 
+	float DZ_WS_GetClimatePower()
+	{
+		return m_DZ_WS_ClimatePower;
+	}
+
+	float DZ_WS_GetLastClimateCorrection()
+	{
+		return m_DZ_WS_LastClimateCorrection;
+	}
+
 	override protected float EnvTempToCoef(float pTemp)
 	{
 		float coefficient = super.EnvTempToCoef(pTemp);
@@ -96,25 +120,55 @@ modded class Environment
 
 modded class PlayerBase
 {
+	protected ItemBase m_DZ_WS_ClimateEnergyBattery;
+	protected float m_DZ_WS_ClimateEnergyCarry;
+
 	override void OnScheduledTick(float deltaTime)
 	{
 		if (g_Game.IsServer() && m_Environment)
 		{
 			m_Environment.DZ_WS_SetClimatePower(0);
-			if (IsAlive() && IsPlayerSelected() && deltaTime > 0)
+			ItemBase battery;
+			if (IsAlive() && IsPlayerSelected())
 			{
-				ItemBase battery = DZ_WS_PredatorClimate.GetBattery(this);
-				if (battery)
+				battery = DZ_WS_PredatorClimate.GetBattery(this);
+			}
+			if (m_DZ_WS_ClimateEnergyBattery != battery)
+			{
+				m_DZ_WS_ClimateEnergyBattery = battery;
+				m_DZ_WS_ClimateEnergyCarry = 0;
+			}
+			if (battery && deltaTime > 0)
+			{
+				float charge = DZ_WS_PredatorClimate.GetCharge(battery);
+				if (charge > 0)
 				{
-					float charge = DZ_WS_PredatorClimate.GetCharge(battery);
-					if (charge > 0)
+					float demand = m_Environment.DZ_WS_GetClimateDemand();
+					float usage = DZ_WS_PredatorClimate.STANDBY_FRACTION + (1.0 - DZ_WS_PredatorClimate.STANDBY_FRACTION) * demand;
+					float requested = DZ_WS_PredatorClimate.ENERGY_PER_SECOND * usage * deltaTime;
+					if (battery.GetType() == "YRTSK_Jetpack_Battery")
 					{
-						float demand = m_Environment.DZ_WS_GetClimateDemand();
-						float usage = DZ_WS_PredatorClimate.STANDBY_FRACTION + (1.0 - DZ_WS_PredatorClimate.STANDBY_FRACTION) * demand;
-						float requested = DZ_WS_PredatorClimate.ENERGY_PER_SECOND * usage * deltaTime;
-						float amount = Math.Min(charge, requested);
-						if (amount > 0 && DZ_WS_PredatorClimate.ConsumeCharge(battery, amount))
-							m_Environment.DZ_WS_SetClimatePower(amount / requested);
+						float available = Math.Max(0, charge - m_DZ_WS_ClimateEnergyCarry);
+						float supplied = Math.Min(available, requested);
+						float total = supplied + m_DZ_WS_ClimateEnergyCarry;
+						float amount = Math.Min(charge, Math.Max(0, total));
+						// Keep sub-precision debits until the quantity can represent them.
+						if (amount <= 0 || charge - amount == charge)
+						{
+							m_DZ_WS_ClimateEnergyCarry = total;
+							m_Environment.DZ_WS_SetClimatePower(supplied / requested);
+						}
+						else if (DZ_WS_PredatorClimate.ConsumeCharge(battery, amount))
+						{
+							m_DZ_WS_ClimateEnergyCarry = total - (charge - DZ_WS_PredatorClimate.GetCharge(battery));
+							m_Environment.DZ_WS_SetClimatePower(supplied / requested);
+						}
+					}
+					else
+					{
+						float energyAmount = Math.Min(charge, requested);
+						if (energyAmount > 0 && DZ_WS_PredatorClimate.ConsumeCharge(battery, energyAmount))
+							m_Environment.DZ_WS_SetClimatePower(energyAmount / requested);
 					}
 				}
 			}

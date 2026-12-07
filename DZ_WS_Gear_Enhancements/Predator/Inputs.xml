@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<modded_inputs>
+	<inputs>
+		<actions>
+			<input name="UADZ_WS_PredatorSound1" visible="false"/>
+			<input name="UADZ_WS_PredatorSound2" visible="false"/>
+			<input name="UADZ_WS_PredatorSound3" visible="false"/>
+			<input name="UADZ_WS_PredatorNightVision" loc="Predator: Sicht ein/aus"/>
+			<input name="UADZ_WS_PredatorVisionNext" loc="Predator: naechste Sicht"/>
+			<input name="UADZ_WS_PredatorVisionPrevious" loc="Predator: vorherige Sicht"/>
+		</actions>
+		<sorting name="DZ_WS_Predator" loc="Predator">
+			<input name="UADZ_WS_PredatorNightVision"/>
+			<input name="UADZ_WS_PredatorVisionNext"/>
+			<input name="UADZ_WS_PredatorVisionPrevious"/>
+		</sorting>
+	</inputs>
+	<preset>
+		<input name="UADZ_WS_PredatorSound1"><btn name="kDivide"/></input>
+		<input name="UADZ_WS_PredatorSound2"><btn name="kMultiply"/></input>
+		<input name="UADZ_WS_PredatorSound3"><btn name="kDecimal"/></input>
+		<input name="UADZ_WS_PredatorNightVision"><btn name="kNumpad0"/></input>
+		<input name="UADZ_WS_PredatorVisionNext"><btn name="kAdd"/></input>
+		<input name="UADZ_WS_PredatorVisionPrevious"><btn name="kSubstract"/></input>
+	</preset>
+</modded_inputs>
