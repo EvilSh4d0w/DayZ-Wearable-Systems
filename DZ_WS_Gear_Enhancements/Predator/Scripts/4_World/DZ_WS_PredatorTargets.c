@@ -23,12 +23,20 @@ class DZ_WS_PredatorVisualPart
 		m_Entity = entity;
 		m_AppliedMaterial = material;
 		TStringArray selections = entity.GetHiddenSelections();
-		if (requireOriginals && Weapon_Base.Cast(entity) && (!selections || selections.Count() == 0))
+		if (requireOriginals && (!selections || selections.Count() == 0))
 		{
-			selections = new TStringArray;
-			GetGame().ConfigGetTextArray("CfgWeapons " + entity.GetType() + " hiddenSelections", selections);
-			if (selections.Count() == 0)
-				ReportUnsupported(entity);
+			string configRoot;
+			if (Weapon_Base.Cast(entity))
+				configRoot = "CfgWeapons ";
+			else if (Magazine.Cast(entity))
+				configRoot = "CfgMagazines ";
+			if (configRoot != "")
+			{
+				selections = new TStringArray;
+				GetGame().ConfigGetTextArray(configRoot + entity.GetType() + " hiddenSelections", selections);
+				if (selections.Count() == 0)
+					ReportUnsupported(entity);
+			}
 		}
 		if (!selections)
 			return;

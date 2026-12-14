@@ -18,6 +18,56 @@ class DZ_WS_PredatorCloak
 	}
 }
 
+class DZ_WS_PredatorCloakHeatHaze extends PointLightBase
+{
+	void DZ_WS_PredatorCloakHeatHaze()
+	{
+		SetVisibleDuringDaylight(true);
+		SetRadiusTo(1);
+		SetBrightnessTo(1);
+		SetDiffuseColor(0, 0, 0);
+		SetAmbientColor(0, 0, 0);
+		SetCastShadow(false);
+		SetFlareVisible(false);
+		EnableHeatHaze(true);
+		SetHeatHazeRadius(0.23);
+		SetHeatHazePower(0.010);
+	}
+}
+
+class DZ_WS_PredatorCloakHazeTarget
+{
+	PlayerBase m_Player;
+	DZ_WS_PredatorCloakHeatHaze m_Light;
+
+	void DZ_WS_PredatorCloakHazeTarget(PlayerBase player)
+	{
+		m_Player = player;
+		m_Light = DZ_WS_PredatorCloakHeatHaze.Cast(ScriptedLightBase.CreateLight(DZ_WS_PredatorCloakHeatHaze, player.GetPosition()));
+		if (!m_Light)
+			return;
+
+		int bone = player.GetBoneIndexByName("spine3");
+		if (bone >= 0)
+			m_Light.AttachOnObjectPivot(player, bone);
+		else
+			m_Light.AttachOnObject(player, "0 1 0");
+	}
+
+	void Update(float power)
+	{
+		if (m_Light && !m_Light.ToDelete())
+			m_Light.SetHeatHazePower(power);
+	}
+
+	void Clear()
+	{
+		if (m_Light && !m_Light.ToDelete())
+			m_Light.Destroy();
+		m_Light = null;
+	}
+}
+
 class DZ_WS_PredatorCloakVisuals
 {
 	static const float RANGE = 200;
@@ -29,6 +79,7 @@ class DZ_WS_PredatorCloakVisuals
 
 	protected ref array<ref DZ_WS_PredatorVisualPart> m_Parts = new array<ref DZ_WS_PredatorVisualPart>;
 	protected ref array<EntityAI> m_HiddenHeads = new array<EntityAI>;
+	protected ref array<ref DZ_WS_PredatorCloakHazeTarget> m_HazeTargets = new array<ref DZ_WS_PredatorCloakHazeTarget>;
 	protected float m_ScanTimer;
 	protected float m_FlickerTimer;
 	protected bool m_Flicker;
@@ -58,15 +109,17 @@ class DZ_WS_PredatorCloakVisuals
 		array<CargoBase> cargo = new array<CargoBase>;
 		array<EntityAI> visuals = new array<EntityAI>;
 		array<EntityAI> heads = new array<EntityAI>;
+		array<PlayerBase> cloakedPlayers = new array<PlayerBase>;
 		GetGame().GetObjectsAtPosition3D(GetGame().GetCurrentCameraPosition(), RANGE, objects, cargo);
-		CollectPlayer(viewer, visuals, heads);
+		CollectPlayer(viewer, visuals, heads, cloakedPlayers);
 		foreach (Object object: objects)
 		{
 			PlayerBase player = PlayerBase.Cast(object);
 			if (player && player != viewer)
-				CollectPlayer(player, visuals, heads);
+				CollectPlayer(player, visuals, heads, cloakedPlayers);
 		}
 
+		UpdateHaze(cloakedPlayers);
 		for (int headIndex = m_HiddenHeads.Count() - 1; headIndex >= 0; headIndex--)
 		{
 			EntityAI previousHead = m_HiddenHeads[headIndex];
@@ -115,15 +168,49 @@ class DZ_WS_PredatorCloakVisuals
 		}
 	}
 
-	protected void CollectPlayer(PlayerBase player, array<EntityAI> visuals, array<EntityAI> heads)
+	protected void CollectPlayer(PlayerBase player, array<EntityAI> visuals, array<EntityAI> heads, array<PlayerBase> cloakedPlayers)
 	{
 		if (player.m_CharactersHead && !player.m_CharactersHead.ToDelete() && DZ_WS_PredatorProtection.HasCompleteSet(player))
 			heads.Insert(player.m_CharactersHead);
 		if (!player.DZ_WS_IsCloaked())
 			return;
+		cloakedPlayers.Insert(player);
 		CollectParts(player, visuals);
 		CollectParts(player.m_CharactersHead, visuals);
 		CollectParts(player.GetEntityInHands(), visuals);
+	}
+
+	protected void UpdateHaze(array<PlayerBase> players)
+	{
+		for (int i = m_HazeTargets.Count() - 1; i >= 0; i--)
+		{
+			DZ_WS_PredatorCloakHazeTarget previous = m_HazeTargets[i];
+			if (!previous.m_Player || previous.m_Player.ToDelete() || players.Find(previous.m_Player) == -1)
+			{
+				previous.Clear();
+				m_HazeTargets.Remove(i);
+			}
+		}
+
+		float power = 0.010 + 0.002 * Math.Sin(GetGame().GetTime() * 0.001);
+		foreach (PlayerBase player: players)
+		{
+			DZ_WS_PredatorCloakHazeTarget found = null;
+			foreach (DZ_WS_PredatorCloakHazeTarget haze: m_HazeTargets)
+			{
+				if (haze.m_Player == player)
+				{
+					found = haze;
+					break;
+				}
+			}
+			if (!found)
+			{
+				found = new DZ_WS_PredatorCloakHazeTarget(player);
+				m_HazeTargets.Insert(found);
+			}
+			found.Update(power);
+		}
 	}
 
 	protected void CollectParts(EntityAI entity, array<EntityAI> visuals)
@@ -131,6 +218,12 @@ class DZ_WS_PredatorCloakVisuals
 		if (!entity || entity.ToDelete() || visuals.Find(entity) != -1)
 			return;
 		visuals.Insert(entity);
+		Weapon_Base weapon = Weapon_Base.Cast(entity);
+		if (weapon)
+		{
+			for (int muzzle = 0; muzzle < weapon.GetMuzzleCount(); muzzle++)
+				CollectParts(weapon.GetMagazine(muzzle), visuals);
+		}
 		GameInventory inventory = entity.GetInventory();
 		if (!inventory)
 			return;
@@ -149,6 +242,9 @@ class DZ_WS_PredatorCloakVisuals
 
 	void Clear()
 	{
+		foreach (DZ_WS_PredatorCloakHazeTarget haze: m_HazeTargets)
+			haze.Clear();
+		m_HazeTargets.Clear();
 		foreach (DZ_WS_PredatorVisualPart part: m_Parts)
 			part.Restore();
 		m_Parts.Clear();
