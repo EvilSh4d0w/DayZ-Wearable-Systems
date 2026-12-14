@@ -246,6 +246,7 @@ modded class PlayerBase
 		{
 			DZ_WS_SetVisionMode(DZ_WS_PredatorVisionMode.OFF);
 			DZ_WS_SetHudPowered(false);
+			DZ_WS_SetCloaked(false);
 		}
 		super.EEKilled(killer);
 	}
@@ -256,6 +257,7 @@ modded class PlayerBase
 		{
 			DZ_WS_SetVisionMode(DZ_WS_PredatorVisionMode.OFF);
 			DZ_WS_SetHudPowered(false);
+			DZ_WS_SetCloaked(false);
 		}
 		super.OnDisconnect();
 	}

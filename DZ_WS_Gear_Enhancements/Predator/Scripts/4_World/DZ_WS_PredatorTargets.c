@@ -18,11 +18,18 @@ class DZ_WS_PredatorVisualPart
 	ref array<bool> m_MaterialOwned = new array<bool>;
 	ref array<bool> m_TextureOwned = new array<bool>;
 
-	void DZ_WS_PredatorVisualPart(EntityAI entity, string material, bool preserveTexture)
+	void DZ_WS_PredatorVisualPart(EntityAI entity, string material, bool preserveTexture, string texture = TEXTURE, bool requireOriginals = false, string fallbackSelection = "", string fallbackMaterial = "", string fallbackTexture = "")
 	{
 		m_Entity = entity;
 		m_AppliedMaterial = material;
 		TStringArray selections = entity.GetHiddenSelections();
+		if (requireOriginals && Weapon_Base.Cast(entity) && (!selections || selections.Count() == 0))
+		{
+			selections = new TStringArray;
+			GetGame().ConfigGetTextArray("CfgWeapons " + entity.GetType() + " hiddenSelections", selections);
+			if (selections.Count() == 0)
+				ReportUnsupported(entity);
+		}
 		if (!selections)
 			return;
 
@@ -30,11 +37,27 @@ class DZ_WS_PredatorVisualPart
 		{
 			string previousMaterial = entity.GetObjectMaterial(i);
 			string previousTexture = entity.GetObjectTexture(i);
+			if (selections[i] == fallbackSelection && fallbackSelection != "")
+			{
+				if (previousMaterial == "")
+					previousMaterial = fallbackMaterial;
+				if (previousTexture == "")
+					previousTexture = fallbackTexture;
+			}
 			m_Materials.Insert(previousMaterial);
 			m_Textures.Insert(previousTexture);
+			if (requireOriginals && (previousMaterial == "" || previousTexture == ""))
+			{
+				m_ObservedMaterials.Insert("");
+				m_ObservedTextures.Insert("");
+				m_MaterialOwned.Insert(false);
+				m_TextureOwned.Insert(false);
+				ReportUnsupported(entity);
+				continue;
+			}
 			entity.SetObjectMaterial(i, material);
 			if (!preserveTexture)
-				entity.SetObjectTexture(i, TEXTURE);
+				entity.SetObjectTexture(i, texture);
 			string appliedMaterial = entity.GetObjectMaterial(i);
 			string appliedTexture = entity.GetObjectTexture(i);
 			bool materialOwned = appliedMaterial != "" && appliedMaterial != previousMaterial;

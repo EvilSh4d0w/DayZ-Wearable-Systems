@@ -41,6 +41,8 @@ class DZ_WS_PredatorClimateSnapshot
 			snapshot.m_BatteryCapacity = DZ_WS_PredatorClimate.GetMaxCharge(battery);
 			float usage = DZ_WS_PredatorClimate.STANDBY_FRACTION + (1.0 - DZ_WS_PredatorClimate.STANDBY_FRACTION) * snapshot.m_ClimateDemand;
 			float rate = DZ_WS_PredatorClimate.ENERGY_PER_SECOND * usage;
+			if (player.DZ_WS_IsCloaked())
+				rate += DZ_WS_PredatorClimate.CLOAK_ENERGY_PER_SECOND;
 			if (rate > 0 && snapshot.m_ClimatePower > 0)
 				snapshot.m_EstimatedSeconds = snapshot.m_BatteryCharge / rate;
 		}

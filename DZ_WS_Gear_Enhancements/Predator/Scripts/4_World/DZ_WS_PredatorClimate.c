@@ -2,6 +2,7 @@ class DZ_WS_PredatorClimate
 {
 	static const float ENERGY_PER_SECOND = 0.027777778;
 	static const float STANDBY_FRACTION = 0.01;
+	static const float CLOAK_ENERGY_PER_SECOND = 0.138888889;
 
 	static ItemBase GetBattery(PlayerBase player)
 	{
@@ -122,6 +123,35 @@ modded class PlayerBase
 {
 	protected ItemBase m_DZ_WS_ClimateEnergyBattery;
 	protected float m_DZ_WS_ClimateEnergyCarry;
+	protected bool m_DZ_WS_Cloaked;
+
+	void PlayerBase()
+	{
+		RegisterNetSyncVariableBool("m_DZ_WS_Cloaked");
+	}
+
+	bool DZ_WS_IsCloaked()
+	{
+		return m_DZ_WS_Cloaked;
+	}
+
+	void DZ_WS_SetCloaked(bool active)
+	{
+		if (!GetGame().IsServer())
+			return;
+
+		if (active)
+		{
+			ItemBase battery = DZ_WS_PredatorClimate.GetBattery(this);
+			if (!IsAlive() || !IsPlayerSelected() || IsUnconscious() || !battery || DZ_WS_PredatorClimate.GetCharge(battery) <= 0)
+				active = false;
+		}
+		if (m_DZ_WS_Cloaked != active)
+		{
+			m_DZ_WS_Cloaked = active;
+			SetSynchDirty();
+		}
+	}
 
 	override void OnScheduledTick(float deltaTime)
 	{
@@ -138,6 +168,8 @@ modded class PlayerBase
 				m_DZ_WS_ClimateEnergyBattery = battery;
 				m_DZ_WS_ClimateEnergyCarry = 0;
 			}
+			if (DZ_WS_IsCloaked() && (!battery || !IsAlive() || !IsPlayerSelected() || IsUnconscious()))
+				DZ_WS_SetCloaked(false);
 			if (battery && deltaTime > 0)
 			{
 				float charge = DZ_WS_PredatorClimate.GetCharge(battery);
@@ -146,31 +178,48 @@ modded class PlayerBase
 					float demand = m_Environment.DZ_WS_GetClimateDemand();
 					float usage = DZ_WS_PredatorClimate.STANDBY_FRACTION + (1.0 - DZ_WS_PredatorClimate.STANDBY_FRACTION) * demand;
 					float requested = DZ_WS_PredatorClimate.ENERGY_PER_SECOND * usage * deltaTime;
+					float cloakRequested = 0;
+					if (DZ_WS_IsCloaked())
+						cloakRequested = DZ_WS_PredatorClimate.CLOAK_ENERGY_PER_SECOND * deltaTime;
+					if (cloakRequested > 0 && charge - Math.Max(0, m_DZ_WS_ClimateEnergyCarry) < requested + cloakRequested)
+					{
+						DZ_WS_SetCloaked(false);
+						cloakRequested = 0;
+					}
+					float totalRequested = requested + cloakRequested;
 					if (battery.GetType() == "YRTSK_Jetpack_Battery")
 					{
 						float available = Math.Max(0, charge - m_DZ_WS_ClimateEnergyCarry);
-						float supplied = Math.Min(available, requested);
+						float supplied = Math.Min(available, totalRequested);
 						float total = supplied + m_DZ_WS_ClimateEnergyCarry;
 						float amount = Math.Min(charge, Math.Max(0, total));
 						// Keep sub-precision debits until the quantity can represent them.
 						if (amount <= 0 || charge - amount == charge)
 						{
 							m_DZ_WS_ClimateEnergyCarry = total;
-							m_Environment.DZ_WS_SetClimatePower(supplied / requested);
+							m_Environment.DZ_WS_SetClimatePower(supplied / totalRequested);
 						}
 						else if (DZ_WS_PredatorClimate.ConsumeCharge(battery, amount))
 						{
 							m_DZ_WS_ClimateEnergyCarry = total - (charge - DZ_WS_PredatorClimate.GetCharge(battery));
-							m_Environment.DZ_WS_SetClimatePower(supplied / requested);
+							m_Environment.DZ_WS_SetClimatePower(supplied / totalRequested);
 						}
+						else
+							DZ_WS_SetCloaked(false);
 					}
 					else
 					{
-						float energyAmount = Math.Min(charge, requested);
+						float energyAmount = Math.Min(charge, totalRequested);
 						if (energyAmount > 0 && DZ_WS_PredatorClimate.ConsumeCharge(battery, energyAmount))
-							m_Environment.DZ_WS_SetClimatePower(energyAmount / requested);
+							m_Environment.DZ_WS_SetClimatePower(energyAmount / totalRequested);
+						else
+							DZ_WS_SetCloaked(false);
 					}
+					if (DZ_WS_PredatorClimate.GetCharge(battery) <= 0)
+						DZ_WS_SetCloaked(false);
 				}
+				else
+					DZ_WS_SetCloaked(false);
 			}
 		}
 

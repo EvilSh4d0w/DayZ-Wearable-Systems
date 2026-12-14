@@ -8,11 +8,13 @@
 			<input name="UADZ_WS_PredatorNightVision" loc="Predator: Sicht ein/aus"/>
 			<input name="UADZ_WS_PredatorVisionNext" loc="Predator: naechste Sicht"/>
 			<input name="UADZ_WS_PredatorVisionPrevious" loc="Predator: vorherige Sicht"/>
+			<input name="UADZ_WS_PredatorCloak" loc="Predator: Tarnung ein/aus"/>
 		</actions>
 		<sorting name="DZ_WS_Predator" loc="Predator">
 			<input name="UADZ_WS_PredatorNightVision"/>
 			<input name="UADZ_WS_PredatorVisionNext"/>
 			<input name="UADZ_WS_PredatorVisionPrevious"/>
+			<input name="UADZ_WS_PredatorCloak"/>
 		</sorting>
 	</inputs>
 	<preset>
@@ -22,5 +24,6 @@
 		<input name="UADZ_WS_PredatorNightVision"><btn name="kNumpad0"/></input>
 		<input name="UADZ_WS_PredatorVisionNext"><btn name="kAdd"/></input>
 		<input name="UADZ_WS_PredatorVisionPrevious"><btn name="kSubstract"/></input>
+		<input name="UADZ_WS_PredatorCloak"><btn name="kNumpad1"/></input>
 	</preset>
 </modded_inputs>
