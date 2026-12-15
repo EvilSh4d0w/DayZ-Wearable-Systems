@@ -7,7 +7,11 @@ class DZ_WS_PredatorVisualPart
 	static const string FLIR_COOLING = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Vision\\PredatorFLIRCooling.rvmat";
 	static const string FLIR_COOL = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Vision\\PredatorFLIRCool.rvmat";
 	static const string TEXTURE = "#(argb,8,8,3)color(1,1,1,1,CO)";
+	static const bool EXPERIMENTAL_CLOAK_UNKNOWN_ORIGINALS = true;
+	static const bool EXPERIMENTAL_CLOAK_INVISIBLE_FALLBACK = true;
 	protected static ref set<string> m_ReportedTypes;
+	protected static ref set<string> m_UnverifiedRestoreTypes;
+	protected static ref set<string> m_FallbackReportedTypes;
 
 	EntityAI m_Entity;
 	string m_AppliedMaterial;
@@ -18,6 +22,8 @@ class DZ_WS_PredatorVisualPart
 	ref array<string> m_ObservedTextures = new array<string>;
 	ref array<bool> m_MaterialOwned = new array<bool>;
 	ref array<bool> m_TextureOwned = new array<bool>;
+	protected bool m_InvisibilityFallback;
+	protected bool m_FallbackOwned;
 
 	void DZ_WS_PredatorVisualPart(EntityAI entity, string material, bool preserveTexture, string texture = TEXTURE, bool requireOriginals = false, string fallbackSelection = "", string fallbackMaterial = "", string fallbackTexture = "")
 	{
@@ -40,8 +46,17 @@ class DZ_WS_PredatorVisualPart
 					ReportUnsupported(entity);
 			}
 		}
-		if (!selections)
+		if (!selections || selections.Count() == 0)
+		{
+			bool isFallbackItem = ItemBase.Cast(entity) || Weapon_Base.Cast(entity) || Magazine.Cast(entity);
+			bool isPlayerOrHead = PlayerBase.Cast(entity) || Head_Default.Cast(entity);
+			if (requireOriginals && EXPERIMENTAL_CLOAK_INVISIBLE_FALLBACK && isFallbackItem && !isPlayerOrHead)
+			{
+				m_InvisibilityFallback = true;
+				RefreshInvisibilityFallback();
+			}
 			return;
+		}
 
 		for (int i = 0; i < selections.Count(); i++)
 		{
@@ -60,7 +75,9 @@ class DZ_WS_PredatorVisualPart
 			{
 				bool partialMaterialOwned;
 				bool partialTextureOwned;
-				if (previousMaterial != "")
+				if (EXPERIMENTAL_CLOAK_UNKNOWN_ORIGINALS && (previousMaterial == "" || (!preserveTexture && previousTexture == "")))
+					ReportUnverifiedRestore(entity);
+				if (previousMaterial != "" || EXPERIMENTAL_CLOAK_UNKNOWN_ORIGINALS)
 				{
 					entity.SetObjectMaterial(i, material);
 					string partialMaterial = entity.GetObjectMaterial(i);
@@ -73,7 +90,7 @@ class DZ_WS_PredatorVisualPart
 				}
 				else
 					ReportUnsupported(entity);
-				if (!preserveTexture && previousTexture != "")
+				if (!preserveTexture && (previousTexture != "" || EXPERIMENTAL_CLOAK_UNKNOWN_ORIGINALS))
 				{
 					entity.SetObjectTexture(i, texture);
 					string partialTexture = entity.GetObjectTexture(i);
@@ -125,6 +142,39 @@ class DZ_WS_PredatorVisualPart
 		Error("[DZ_WS_Predator] Cannot track visual override on " + entity.GetType());
 	}
 
+	protected static void ReportUnverifiedRestore(EntityAI entity)
+	{
+		if (!m_UnverifiedRestoreTypes)
+			m_UnverifiedRestoreTypes = new set<string>;
+		if (m_UnverifiedRestoreTypes.Find(entity.GetType()) != -1)
+			return;
+		m_UnverifiedRestoreTypes.Insert(entity.GetType());
+		Print("[DZ_WS_Predator] Experimental cloak: original value unavailable on " + entity.GetType() + "; restoration is unverified");
+	}
+
+	protected void RefreshInvisibilityFallback()
+	{
+		if (!m_InvisibilityFallback || !m_Entity || m_Entity.ToDelete() || !m_Entity.IsFlagSet(EntityFlags.VISIBLE))
+			return;
+
+		m_Entity.SetInvisible(true);
+		m_Entity.OnInvisibleSet(true);
+		m_FallbackOwned = !m_Entity.IsFlagSet(EntityFlags.VISIBLE);
+		if (!m_FallbackOwned)
+		{
+			ReportUnsupported(m_Entity);
+			return;
+		}
+
+		if (!m_FallbackReportedTypes)
+			m_FallbackReportedTypes = new set<string>;
+		if (m_FallbackReportedTypes.Find(m_Entity.GetType()) == -1)
+		{
+			m_FallbackReportedTypes.Insert(m_Entity.GetType());
+			Print("[DZ_WS_Predator] Experimental invisibility fallback applied to " + m_Entity.GetType());
+		}
+	}
+
 	void SetMaterial(string material)
 	{
 		if (!m_Entity || m_Entity.ToDelete() || material == m_AppliedMaterial)
@@ -153,6 +203,7 @@ class DZ_WS_PredatorVisualPart
 		if (!m_Entity || m_Entity.ToDelete())
 			return;
 
+		RefreshInvisibilityFallback();
 		for (int i = 0; i < m_Materials.Count(); i++)
 		{
 			if (m_MaterialOwned[i] && m_Entity.GetObjectMaterial(i) == m_Materials[i] && m_ObservedMaterials[i] != m_Materials[i])
@@ -189,6 +240,12 @@ class DZ_WS_PredatorVisualPart
 		if (!m_Entity || m_Entity.ToDelete())
 			return;
 
+		if (m_FallbackOwned && !m_Entity.IsFlagSet(EntityFlags.VISIBLE))
+		{
+			m_Entity.SetInvisible(false);
+			m_Entity.OnInvisibleSet(false);
+		}
+		m_FallbackOwned = false;
 		for (int i = 0; i < m_Materials.Count(); i++)
 		{
 			if (m_MaterialOwned[i] && m_Entity.GetObjectMaterial(i) == m_ObservedMaterials[i])
