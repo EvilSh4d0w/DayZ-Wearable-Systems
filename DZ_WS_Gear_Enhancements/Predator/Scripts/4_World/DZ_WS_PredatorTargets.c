@@ -11,6 +11,7 @@ class DZ_WS_PredatorVisualPart
 
 	EntityAI m_Entity;
 	string m_AppliedMaterial;
+	string m_AppliedTexture;
 	ref array<string> m_Materials = new array<string>;
 	ref array<string> m_Textures = new array<string>;
 	ref array<string> m_ObservedMaterials = new array<string>;
@@ -22,6 +23,7 @@ class DZ_WS_PredatorVisualPart
 	{
 		m_Entity = entity;
 		m_AppliedMaterial = material;
+		m_AppliedTexture = texture;
 		TStringArray selections = entity.GetHiddenSelections();
 		if (requireOriginals && (!selections || selections.Count() == 0))
 		{
@@ -54,13 +56,40 @@ class DZ_WS_PredatorVisualPart
 			}
 			m_Materials.Insert(previousMaterial);
 			m_Textures.Insert(previousTexture);
-			if (requireOriginals && (previousMaterial == "" || previousTexture == ""))
+			if (requireOriginals)
 			{
-				m_ObservedMaterials.Insert("");
-				m_ObservedTextures.Insert("");
-				m_MaterialOwned.Insert(false);
-				m_TextureOwned.Insert(false);
-				ReportUnsupported(entity);
+				bool partialMaterialOwned;
+				bool partialTextureOwned;
+				if (previousMaterial != "")
+				{
+					entity.SetObjectMaterial(i, material);
+					string partialMaterial = entity.GetObjectMaterial(i);
+					partialMaterialOwned = partialMaterial != "" && partialMaterial != previousMaterial;
+					if (!partialMaterialOwned)
+					{
+						entity.SetObjectMaterial(i, previousMaterial);
+						ReportUnsupported(entity);
+					}
+				}
+				else
+					ReportUnsupported(entity);
+				if (!preserveTexture && previousTexture != "")
+				{
+					entity.SetObjectTexture(i, texture);
+					string partialTexture = entity.GetObjectTexture(i);
+					partialTextureOwned = partialTexture != "" && partialTexture != previousTexture;
+					if (!partialTextureOwned)
+					{
+						entity.SetObjectTexture(i, previousTexture);
+						ReportUnsupported(entity);
+					}
+				}
+				else if (!preserveTexture)
+					ReportUnsupported(entity);
+				m_ObservedMaterials.Insert(entity.GetObjectMaterial(i));
+				m_ObservedTextures.Insert(entity.GetObjectTexture(i));
+				m_MaterialOwned.Insert(partialMaterialOwned);
+				m_TextureOwned.Insert(partialTextureOwned);
 				continue;
 			}
 			entity.SetObjectMaterial(i, material);
@@ -117,6 +146,42 @@ class DZ_WS_PredatorVisualPart
 			}
 		}
 		m_AppliedMaterial = material;
+	}
+
+	void RefreshCloak()
+	{
+		if (!m_Entity || m_Entity.ToDelete())
+			return;
+
+		for (int i = 0; i < m_Materials.Count(); i++)
+		{
+			if (m_MaterialOwned[i] && m_Entity.GetObjectMaterial(i) == m_Materials[i] && m_ObservedMaterials[i] != m_Materials[i])
+			{
+				m_Entity.SetObjectMaterial(i, m_AppliedMaterial);
+				string appliedMaterial = m_Entity.GetObjectMaterial(i);
+				if (appliedMaterial != "" && appliedMaterial != m_Materials[i])
+					m_ObservedMaterials[i] = appliedMaterial;
+				else
+				{
+					m_Entity.SetObjectMaterial(i, m_Materials[i]);
+					m_MaterialOwned[i] = false;
+					ReportUnsupported(m_Entity);
+				}
+			}
+			if (m_TextureOwned[i] && m_Entity.GetObjectTexture(i) == m_Textures[i] && m_ObservedTextures[i] != m_Textures[i])
+			{
+				m_Entity.SetObjectTexture(i, m_AppliedTexture);
+				string appliedTexture = m_Entity.GetObjectTexture(i);
+				if (appliedTexture != "" && appliedTexture != m_Textures[i])
+					m_ObservedTextures[i] = appliedTexture;
+				else
+				{
+					m_Entity.SetObjectTexture(i, m_Textures[i]);
+					m_TextureOwned[i] = false;
+					ReportUnsupported(m_Entity);
+				}
+			}
+		}
 	}
 
 	void Restore()

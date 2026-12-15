@@ -160,7 +160,10 @@ class DZ_WS_PredatorCloakVisuals
 				}
 			}
 			if (found)
+			{
 				found.SetMaterial(material);
+				found.RefreshCloak();
+			}
 			else if (entity.GetType() == "YRTSK_Predator_FREE_Backpack")
 				m_Parts.Insert(new DZ_WS_PredatorVisualPart(entity, material, false, TEXTURE, true, "1_Backpack", BACKPACK_MATERIAL, BACKPACK_TEXTURE));
 			else
