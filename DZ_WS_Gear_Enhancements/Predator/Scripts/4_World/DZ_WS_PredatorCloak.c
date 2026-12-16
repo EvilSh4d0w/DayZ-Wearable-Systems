@@ -78,6 +78,7 @@ class DZ_WS_PredatorCloakVisuals
 	static const string BACKPACK_TEXTURE = "YRTSK_Predator_FREE\\data\\BP_co.paa";
 
 	protected ref array<ref DZ_WS_PredatorVisualPart> m_Parts = new array<ref DZ_WS_PredatorVisualPart>;
+	protected ref array<ref DZ_WS_PredatorVisualPart> m_InvisibleParts = new array<ref DZ_WS_PredatorVisualPart>;
 	protected ref array<EntityAI> m_HiddenHeads = new array<EntityAI>;
 	protected ref array<ref DZ_WS_PredatorCloakHazeTarget> m_HazeTargets = new array<ref DZ_WS_PredatorCloakHazeTarget>;
 	protected float m_ScanTimer;
@@ -108,15 +109,16 @@ class DZ_WS_PredatorCloakVisuals
 		array<Object> objects = new array<Object>;
 		array<CargoBase> cargo = new array<CargoBase>;
 		array<EntityAI> visuals = new array<EntityAI>;
+		array<EntityAI> invisible = new array<EntityAI>;
 		array<EntityAI> heads = new array<EntityAI>;
 		array<PlayerBase> cloakedPlayers = new array<PlayerBase>;
 		GetGame().GetObjectsAtPosition3D(GetGame().GetCurrentCameraPosition(), RANGE, objects, cargo);
-		CollectPlayer(viewer, visuals, heads, cloakedPlayers);
+		CollectPlayer(viewer, visuals, invisible, heads, cloakedPlayers);
 		foreach (Object object: objects)
 		{
 			PlayerBase player = PlayerBase.Cast(object);
 			if (player && player != viewer)
-				CollectPlayer(player, visuals, heads, cloakedPlayers);
+				CollectPlayer(player, visuals, invisible, heads, cloakedPlayers);
 		}
 
 		UpdateHaze(cloakedPlayers);
@@ -148,6 +150,14 @@ class DZ_WS_PredatorCloakVisuals
 				m_Parts.Remove(i);
 			}
 		}
+		for (int hiddenIndex = m_InvisibleParts.Count() - 1; hiddenIndex >= 0; hiddenIndex--)
+		{
+			if (!m_InvisibleParts[hiddenIndex].m_Entity || invisible.Find(m_InvisibleParts[hiddenIndex].m_Entity) == -1)
+			{
+				m_InvisibleParts[hiddenIndex].Restore();
+				m_InvisibleParts.Remove(hiddenIndex);
+			}
+		}
 		foreach (EntityAI entity: visuals)
 		{
 			DZ_WS_PredatorVisualPart found;
@@ -169,18 +179,54 @@ class DZ_WS_PredatorCloakVisuals
 			else
 				m_Parts.Insert(new DZ_WS_PredatorVisualPart(entity, material, false, TEXTURE, true));
 		}
+		foreach (EntityAI hiddenEntity: invisible)
+		{
+			DZ_WS_PredatorVisualPart hiddenPart;
+			foreach (DZ_WS_PredatorVisualPart trackedHidden: m_InvisibleParts)
+			{
+				if (trackedHidden.m_Entity == hiddenEntity)
+				{
+					hiddenPart = trackedHidden;
+					break;
+				}
+			}
+			if (hiddenPart)
+				hiddenPart.RefreshCloak();
+			else
+				m_InvisibleParts.Insert(new DZ_WS_PredatorVisualPart(hiddenEntity, "", true, TEXTURE, true, "", "", "", true));
+		}
 	}
 
-	protected void CollectPlayer(PlayerBase player, array<EntityAI> visuals, array<EntityAI> heads, array<PlayerBase> cloakedPlayers)
+	protected void CollectPlayer(PlayerBase player, array<EntityAI> visuals, array<EntityAI> invisible, array<EntityAI> heads, array<PlayerBase> cloakedPlayers)
 	{
 		if (player.m_CharactersHead && !player.m_CharactersHead.ToDelete() && DZ_WS_PredatorProtection.HasCompleteSet(player))
 			heads.Insert(player.m_CharactersHead);
 		if (!player.DZ_WS_IsCloaked())
 			return;
 		cloakedPlayers.Insert(player);
-		CollectParts(player, visuals);
-		CollectParts(player.m_CharactersHead, visuals);
-		CollectParts(player.GetEntityInHands(), visuals);
+		visuals.Insert(player);
+		if (player.m_CharactersHead && !player.m_CharactersHead.ToDelete())
+			visuals.Insert(player.m_CharactersHead);
+		GameInventory inventory = player.GetInventory();
+		if (inventory)
+		{
+			array<string> predatorSlots = {"Headgear", "Body", "Legs", "Gloves", "Feet", "Back"};
+			array<string> predatorTypes = {"YRTSK_Predator_FREE_Helmet", "YRTSK_Predator_FREE_Torso", "YRTSK_Predator_FREE_Pants", "YRTSK_Predator_FREE_Gloves", "YRTSK_Predator_FREE_Boots", "YRTSK_Predator_FREE_Backpack"};
+			for (int slotIndex = 0; slotIndex < predatorSlots.Count(); slotIndex++)
+			{
+				EntityAI setPart = inventory.FindAttachmentByName(predatorSlots[slotIndex]);
+				if (setPart && setPart.GetType() == predatorTypes[slotIndex])
+					visuals.Insert(setPart);
+			}
+			CollectParts(inventory.FindAttachmentByName("Vest"), invisible);
+			CollectParts(inventory.FindAttachmentByName("Hips"), invisible);
+			CollectFirearms(player, invisible);
+		}
+		EntityAI hands = player.GetEntityInHands();
+		if (hands && hands.IsWeapon())
+			CollectParts(hands, invisible);
+		else if (hands && invisible.Find(hands) == -1)
+			visuals.Insert(hands);
 	}
 
 	protected void UpdateHaze(array<PlayerBase> players)
@@ -234,6 +280,22 @@ class DZ_WS_PredatorCloakVisuals
 			CollectParts(inventory.GetAttachmentFromIndex(i), visuals);
 	}
 
+	protected void CollectFirearms(EntityAI entity, array<EntityAI> invisible)
+	{
+		if (!entity || entity.ToDelete())
+			return;
+		if (entity.IsWeapon())
+		{
+			CollectParts(entity, invisible);
+			return;
+		}
+		GameInventory inventory = entity.GetInventory();
+		if (!inventory)
+			return;
+		for (int i = 0; i < inventory.AttachmentCount(); i++)
+			CollectFirearms(inventory.GetAttachmentFromIndex(i), invisible);
+	}
+
 	protected void HideHeads()
 	{
 		foreach (EntityAI head: m_HiddenHeads)
@@ -251,6 +313,9 @@ class DZ_WS_PredatorCloakVisuals
 		foreach (DZ_WS_PredatorVisualPart part: m_Parts)
 			part.Restore();
 		m_Parts.Clear();
+		foreach (DZ_WS_PredatorVisualPart hiddenPart: m_InvisibleParts)
+			hiddenPart.Restore();
+		m_InvisibleParts.Clear();
 		foreach (EntityAI head: m_HiddenHeads)
 		{
 			if (head && !head.ToDelete())

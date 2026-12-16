@@ -8,7 +8,7 @@ class DZ_WS_PredatorVisualPart
 	static const string FLIR_COOL = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Vision\\PredatorFLIRCool.rvmat";
 	static const string TEXTURE = "#(argb,8,8,3)color(1,1,1,1,CO)";
 	static const bool EXPERIMENTAL_CLOAK_UNKNOWN_ORIGINALS = true;
-	static const bool EXPERIMENTAL_CLOAK_INVISIBLE_FALLBACK = true;
+	static const bool EXPERIMENTAL_CLOAK_INVISIBLE_FALLBACK = false;
 	protected static ref set<string> m_ReportedTypes;
 	protected static ref set<string> m_UnverifiedRestoreTypes;
 	protected static ref set<string> m_FallbackReportedTypes;
@@ -25,11 +25,17 @@ class DZ_WS_PredatorVisualPart
 	protected bool m_InvisibilityFallback;
 	protected bool m_FallbackOwned;
 
-	void DZ_WS_PredatorVisualPart(EntityAI entity, string material, bool preserveTexture, string texture = TEXTURE, bool requireOriginals = false, string fallbackSelection = "", string fallbackMaterial = "", string fallbackTexture = "")
+	void DZ_WS_PredatorVisualPart(EntityAI entity, string material, bool preserveTexture, string texture = TEXTURE, bool requireOriginals = false, string fallbackSelection = "", string fallbackMaterial = "", string fallbackTexture = "", bool forceInvisible = false)
 	{
 		m_Entity = entity;
 		m_AppliedMaterial = material;
 		m_AppliedTexture = texture;
+		if (forceInvisible)
+		{
+			m_InvisibilityFallback = true;
+			RefreshInvisibilityFallback();
+			return;
+		}
 		TStringArray selections = entity.GetHiddenSelections();
 		if (requireOriginals && (!selections || selections.Count() == 0))
 		{
