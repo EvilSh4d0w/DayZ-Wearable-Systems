@@ -45,7 +45,10 @@ class DZ_WS_PredatorCloakHazeTarget
 		m_Player = player;
 		m_Light = DZ_WS_PredatorCloakHeatHaze.Cast(ScriptedLightBase.CreateLight(DZ_WS_PredatorCloakHeatHaze, player.GetPosition()));
 		if (!m_Light)
+		{
+			Error("[DZ_WS_Predator] Could not create cloak heat haze light");
 			return;
+		}
 
 		int bone = player.GetBoneIndexByName("spine3");
 		if (bone >= 0)
@@ -207,25 +210,19 @@ class DZ_WS_PredatorCloakVisuals
 		visuals.Insert(player);
 		if (player.m_CharactersHead && !player.m_CharactersHead.ToDelete())
 			visuals.Insert(player.m_CharactersHead);
-		GameInventory inventory = player.GetInventory();
-		if (inventory)
-		{
-			array<string> predatorSlots = {"Headgear", "Body", "Legs", "Gloves", "Feet", "Back"};
-			array<string> predatorTypes = {"YRTSK_Predator_FREE_Helmet", "YRTSK_Predator_FREE_Torso", "YRTSK_Predator_FREE_Pants", "YRTSK_Predator_FREE_Gloves", "YRTSK_Predator_FREE_Boots", "YRTSK_Predator_FREE_Backpack"};
-			for (int slotIndex = 0; slotIndex < predatorSlots.Count(); slotIndex++)
-			{
-				EntityAI setPart = inventory.FindAttachmentByName(predatorSlots[slotIndex]);
-				if (setPart && setPart.GetType() == predatorTypes[slotIndex])
-					visuals.Insert(setPart);
-			}
-			CollectParts(inventory.FindAttachmentByName("Vest"), invisible);
-			CollectParts(inventory.FindAttachmentByName("Hips"), invisible);
-			CollectFirearms(player, invisible);
-		}
 		EntityAI hands = player.GetEntityInHands();
 		if (hands && hands.IsWeapon())
 			CollectParts(hands, invisible);
-		else if (hands && invisible.Find(hands) == -1)
+		GameInventory inventory = player.GetInventory();
+		if (inventory)
+		{
+			CollectParts(inventory.FindAttachmentByName("Vest"), invisible);
+			CollectParts(inventory.FindAttachmentByName("Hips"), invisible);
+			CollectFirearms(player, invisible);
+			for (int slotIndex = 0; slotIndex < inventory.AttachmentCount(); slotIndex++)
+				CollectCloakParts(inventory.GetAttachmentFromIndex(slotIndex), visuals, invisible);
+		}
+		if (hands && !hands.IsWeapon() && invisible.Find(hands) == -1 && visuals.Find(hands) == -1)
 			visuals.Insert(hands);
 	}
 
@@ -278,6 +275,18 @@ class DZ_WS_PredatorCloakVisuals
 			return;
 		for (int i = 0; i < inventory.AttachmentCount(); i++)
 			CollectParts(inventory.GetAttachmentFromIndex(i), visuals);
+	}
+
+	protected void CollectCloakParts(EntityAI entity, array<EntityAI> visuals, array<EntityAI> invisible)
+	{
+		if (!entity || entity.ToDelete() || invisible.Find(entity) != -1 || visuals.Find(entity) != -1)
+			return;
+		visuals.Insert(entity);
+		GameInventory inventory = entity.GetInventory();
+		if (!inventory)
+			return;
+		for (int i = 0; i < inventory.AttachmentCount(); i++)
+			CollectCloakParts(inventory.GetAttachmentFromIndex(i), visuals, invisible);
 	}
 
 	protected void CollectFirearms(EntityAI entity, array<EntityAI> invisible)
