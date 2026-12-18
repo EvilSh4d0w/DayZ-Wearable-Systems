@@ -35,6 +35,8 @@ modded class Weapon_Base
 
 class DZ_WS_PredatorCloakHeatHaze extends PointLightBase
 {
+	static const bool EXPERIMENTAL_VISIBLE_LIGHT_DIAGNOSTIC = true;
+
 	void DZ_WS_PredatorCloakHeatHaze()
 	{
 		SetVisibleDuringDaylight(true);
@@ -42,6 +44,12 @@ class DZ_WS_PredatorCloakHeatHaze extends PointLightBase
 		SetBrightnessTo(1);
 		SetDiffuseColor(0, 0, 0);
 		SetAmbientColor(0, 0, 0);
+		if (EXPERIMENTAL_VISIBLE_LIGHT_DIAGNOSTIC)
+		{
+			SetRadiusTo(3);
+			SetDiffuseColor(1, 0, 1);
+			SetAmbientColor(1, 0, 1);
+		}
 		SetCastShadow(false);
 		SetFlareVisible(false);
 		EnableHeatHaze(true);
@@ -86,6 +94,41 @@ class DZ_WS_PredatorCloakHazeTarget
 	}
 }
 
+class DZ_WS_PredatorCloakHiddenHands
+{
+	PlayerBase m_Player;
+	protected bool m_Owned;
+
+	void DZ_WS_PredatorCloakHiddenHands(PlayerBase player)
+	{
+		m_Player = player;
+	}
+
+	void Refresh()
+	{
+		if (!m_Player || m_Player.ToDelete())
+			return;
+		HumanItemAccessor accessor = m_Player.GetItemAccessor();
+		if (!accessor || accessor.IsItemInHandsHidden())
+			return;
+		accessor.HideItemInHands(true);
+		if (accessor.IsItemInHandsHidden())
+			m_Owned = true;
+		else
+			Error("[DZ_WS_Predator] Could not hide remote player's held weapon");
+	}
+
+	void Restore()
+	{
+		if (!m_Owned || !m_Player || m_Player.ToDelete())
+			return;
+		HumanItemAccessor accessor = m_Player.GetItemAccessor();
+		if (accessor && accessor.IsItemInHandsHidden() && !m_Player.IsSwimming() && !m_Player.IsClimbingLadder() && !m_Player.IsInVehicle() && !m_Player.AnimCommandCheck(HumanMoveCommandID.CommandSwim | HumanMoveCommandID.CommandLadder | HumanMoveCommandID.CommandVehicle))
+			accessor.HideItemInHands(false);
+		m_Owned = false;
+	}
+}
+
 class DZ_WS_PredatorCloakVisuals
 {
 	static const float RANGE = 200;
@@ -105,6 +148,7 @@ class DZ_WS_PredatorCloakVisuals
 	protected ref array<ref DZ_WS_PredatorVisualPart> m_InvisibleParts = new array<ref DZ_WS_PredatorVisualPart>;
 	protected ref array<EntityAI> m_HiddenHeads = new array<EntityAI>;
 	protected ref array<ref DZ_WS_PredatorCloakHazeTarget> m_HazeTargets = new array<ref DZ_WS_PredatorCloakHazeTarget>;
+	protected ref array<ref DZ_WS_PredatorCloakHiddenHands> m_HiddenHands = new array<ref DZ_WS_PredatorCloakHiddenHands>;
 	protected float m_ScanTimer;
 	protected float m_FlickerTimer;
 	protected bool m_Flicker;
@@ -142,16 +186,23 @@ class DZ_WS_PredatorCloakVisuals
 		array<EntityAI> invisible = new array<EntityAI>;
 		array<EntityAI> heads = new array<EntityAI>;
 		array<PlayerBase> cloakedPlayers = new array<PlayerBase>;
+		array<PlayerBase> hiddenHands = new array<PlayerBase>;
 		GetGame().GetObjectsAtPosition3D(GetGame().GetCurrentCameraPosition(), RANGE, objects, cargo);
 		CollectPlayer(viewer, visuals, invisible, heads, cloakedPlayers);
 		foreach (Object object: objects)
 		{
 			PlayerBase player = PlayerBase.Cast(object);
 			if (player && player != viewer)
+			{
 				CollectPlayer(player, visuals, invisible, heads, cloakedPlayers);
+				EntityAI held = player.GetEntityInHands();
+				if (player.DZ_WS_IsCloaked() && held && held.IsWeapon())
+					hiddenHands.Insert(player);
+			}
 		}
 
 		UpdateHaze(cloakedPlayers);
+		UpdateHiddenHands(hiddenHands);
 		for (int headIndex = m_HiddenHeads.Count() - 1; headIndex >= 0; headIndex--)
 		{
 			EntityAI previousHead = m_HiddenHeads[headIndex];
@@ -234,6 +285,37 @@ class DZ_WS_PredatorCloakVisuals
 				hiddenPart.RefreshCloak();
 			else
 				m_InvisibleParts.Insert(new DZ_WS_PredatorVisualPart(hiddenEntity, "", true, TEXTURE, true, "", "", "", true));
+		}
+	}
+
+	protected void UpdateHiddenHands(array<PlayerBase> players)
+	{
+		for (int i = m_HiddenHands.Count() - 1; i >= 0; i--)
+		{
+			DZ_WS_PredatorCloakHiddenHands previous = m_HiddenHands[i];
+			if (!previous.m_Player || previous.m_Player.ToDelete() || players.Find(previous.m_Player) == -1)
+			{
+				previous.Restore();
+				m_HiddenHands.Remove(i);
+			}
+		}
+		foreach (PlayerBase player: players)
+		{
+			DZ_WS_PredatorCloakHiddenHands found = null;
+			foreach (DZ_WS_PredatorCloakHiddenHands hidden: m_HiddenHands)
+			{
+				if (hidden.m_Player == player)
+				{
+					found = hidden;
+					break;
+				}
+			}
+			if (!found)
+			{
+				found = new DZ_WS_PredatorCloakHiddenHands(player);
+				m_HiddenHands.Insert(found);
+			}
+			found.Refresh();
 		}
 	}
 
@@ -355,6 +437,9 @@ class DZ_WS_PredatorCloakVisuals
 
 	void Clear()
 	{
+		foreach (DZ_WS_PredatorCloakHiddenHands hiddenHands: m_HiddenHands)
+			hiddenHands.Restore();
+		m_HiddenHands.Clear();
 		foreach (DZ_WS_PredatorCloakHazeTarget haze: m_HazeTargets)
 			haze.Clear();
 		m_HazeTargets.Clear();

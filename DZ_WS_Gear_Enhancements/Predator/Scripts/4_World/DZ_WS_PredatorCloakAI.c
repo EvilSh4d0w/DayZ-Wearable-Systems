@@ -1,6 +1,7 @@
 class DZ_WS_PredatorCloakAI
 {
 	static const bool EXPERIMENTAL_INFECTED_VISION = true;
+	static const bool EXPERIMENTAL_VISION_DIAGNOSTIC = true;
 	static const float FULL_BONUS_DISTANCE = 15.0;
 	static const float FULL_BONUS_FACTOR = 0.5;
 
@@ -23,6 +24,7 @@ class DZ_WS_PredatorCloakAI
 modded class AITargetCallbacksPlayer
 {
 	protected PlayerBase m_DZ_WS_CloakPlayer;
+	protected int m_DZ_WS_NextVisionDiagnostic;
 
 	void AITargetCallbacksPlayer(PlayerBase pPlayer)
 	{
@@ -32,12 +34,25 @@ modded class AITargetCallbacksPlayer
 	override float GetMaxVisionRangeModifier(EntityAI pApplicant)
 	{
 		float baseline = super.GetMaxVisionRangeModifier(pApplicant);
-		if (!DZ_WS_PredatorCloakAI.EXPERIMENTAL_INFECTED_VISION || !GetGame().IsServer() || !m_DZ_WS_CloakPlayer || !m_DZ_WS_CloakPlayer.DZ_WS_IsCloaked() || !DayZInfected.Cast(pApplicant))
+		if (!DZ_WS_PredatorCloakAI.EXPERIMENTAL_INFECTED_VISION || !GetGame().IsServer() || !m_DZ_WS_CloakPlayer || !m_DZ_WS_CloakPlayer.DZ_WS_IsCloaked())
 			return baseline;
+
+		bool report = DZ_WS_PredatorCloakAI.EXPERIMENTAL_VISION_DIAGNOSTIC && GetGame().GetTime() >= m_DZ_WS_NextVisionDiagnostic;
+		if (report)
+			m_DZ_WS_NextVisionDiagnostic = GetGame().GetTime() + 5000;
+		if (!DayZInfected.Cast(pApplicant))
+		{
+			if (report)
+				Print("[DZ_WS_Predator] Cloak vision callback: applicant is not an infected");
+			return baseline;
+		}
 
 		HumanMovementState state = new HumanMovementState;
 		m_DZ_WS_CloakPlayer.GetMovementState(state);
 		float distance = vector.Distance(m_DZ_WS_CloakPlayer.GetPosition(), pApplicant.GetPosition());
-		return baseline * DZ_WS_PredatorCloakAI.GetVisionFactor(distance, state);
+		float factor = DZ_WS_PredatorCloakAI.GetVisionFactor(distance, state);
+		if (report)
+			Print(string.Format("[DZ_WS_Predator] Cloak vision callback: distance=%1m baseline=%2 factor=%3", distance, baseline, factor));
+		return baseline * factor;
 	}
 }
