@@ -1,6 +1,7 @@
 class DZ_WS_PredatorCloak
 {
 	static const string RPC_NAMESPACE = "DZ_WS_PredatorCloak";
+	static const bool DEACTIVATE_WHILE_HOLDING_FIREARM = false;
 
 	void SetActive(CallType type, ParamsReadContext ctx, PlayerIdentity sender, Object target)
 	{
@@ -15,6 +16,20 @@ class DZ_WS_PredatorCloak
 			return;
 		}
 		player.DZ_WS_SetCloaked(data.param1);
+	}
+}
+
+modded class Weapon_Base
+{
+	override void OnFire(int muzzle_index)
+	{
+		super.OnFire(muzzle_index);
+		if (!GetGame().IsServer())
+			return;
+
+		PlayerBase player = PlayerBase.Cast(GetHierarchyRootPlayer());
+		if (player && player.GetEntityInHands() == this && player.DZ_WS_IsCloaked())
+			player.DZ_WS_SetCloaked(false);
 	}
 }
 
@@ -74,8 +89,14 @@ class DZ_WS_PredatorCloakHazeTarget
 class DZ_WS_PredatorCloakVisuals
 {
 	static const float RANGE = 200;
+	static const bool EXPERIMENTAL_STRONGER_HAZE = true;
+	static const bool EXPERIMENTAL_WAVE_SURFACE = true;
 	static const string MATERIAL_A = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorCloakA.rvmat";
 	static const string MATERIAL_B = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorCloakB.rvmat";
+	static const string MATERIAL_WAVE_0 = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorWave0.rvmat";
+	static const string MATERIAL_WAVE_1 = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorWave1.rvmat";
+	static const string MATERIAL_WAVE_2 = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorWave2.rvmat";
+	static const string MATERIAL_WAVE_3 = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorWave3.rvmat";
 	static const string TEXTURE = "#(argb,8,8,3)color(0.55,0.65,0.7,0.24,CA)";
 	static const string BACKPACK_MATERIAL = "YRTSK_Predator_FREE\\data\\bp.rvmat";
 	static const string BACKPACK_TEXTURE = "YRTSK_Predator_FREE\\data\\BP_co.paa";
@@ -87,6 +108,7 @@ class DZ_WS_PredatorCloakVisuals
 	protected float m_ScanTimer;
 	protected float m_FlickerTimer;
 	protected bool m_Flicker;
+	protected int m_WaveFrame;
 
 	void Update(PlayerBase viewer, float delta)
 	{
@@ -97,7 +119,12 @@ class DZ_WS_PredatorCloakVisuals
 		}
 		m_ScanTimer += delta;
 		m_FlickerTimer += delta;
-		if (m_FlickerTimer >= 0.8)
+		if (EXPERIMENTAL_WAVE_SURFACE && m_FlickerTimer >= 0.3)
+		{
+			m_FlickerTimer = 0;
+			m_WaveFrame = (m_WaveFrame + 1) % 4;
+		}
+		else if (!EXPERIMENTAL_WAVE_SURFACE && m_FlickerTimer >= 0.8)
 		{
 			m_FlickerTimer = 0;
 			m_Flicker = !m_Flicker;
@@ -143,7 +170,17 @@ class DZ_WS_PredatorCloakVisuals
 		HideHeads();
 
 		string material = MATERIAL_A;
-		if (m_Flicker)
+		if (EXPERIMENTAL_WAVE_SURFACE)
+		{
+			switch (m_WaveFrame)
+			{
+				case 0: material = MATERIAL_WAVE_0; break;
+				case 1: material = MATERIAL_WAVE_1; break;
+				case 2: material = MATERIAL_WAVE_2; break;
+				case 3: material = MATERIAL_WAVE_3; break;
+			}
+		}
+		else if (m_Flicker)
 			material = MATERIAL_B;
 		for (int i = m_Parts.Count() - 1; i >= 0; i--)
 		{
@@ -239,6 +276,8 @@ class DZ_WS_PredatorCloakVisuals
 		}
 
 		float power = 0.010 + 0.002 * Math.Sin(GetGame().GetTime() * 0.001);
+		if (EXPERIMENTAL_STRONGER_HAZE)
+			power = 0.020 + 0.004 * Math.Sin(GetGame().GetTime() * 0.001);
 		foreach (PlayerBase player: players)
 		{
 			DZ_WS_PredatorCloakHazeTarget found = null;

@@ -135,6 +135,12 @@ modded class PlayerBase
 		return m_DZ_WS_Cloaked;
 	}
 
+	bool DZ_WS_HasFirearmInHands()
+	{
+		EntityAI hands = GetEntityInHands();
+		return hands && hands.IsWeapon();
+	}
+
 	void DZ_WS_SetCloaked(bool active)
 	{
 		if (!GetGame().IsServer())
@@ -143,7 +149,12 @@ modded class PlayerBase
 		if (active)
 		{
 			ItemBase battery = DZ_WS_PredatorClimate.GetBattery(this);
-			if (!IsAlive() || !IsPlayerSelected() || IsUnconscious() || !battery || DZ_WS_PredatorClimate.GetCharge(battery) <= 0)
+			if (DZ_WS_PredatorCloak.DEACTIVATE_WHILE_HOLDING_FIREARM && DZ_WS_HasFirearmInHands())
+			{
+				Print("[DZ_WS_Predator] Cloak activation refused: firearm in hands");
+				active = false;
+			}
+			else if (!IsAlive() || !IsPlayerSelected() || IsUnconscious() || !battery || DZ_WS_PredatorClimate.GetCharge(battery) <= 0)
 				active = false;
 		}
 		if (m_DZ_WS_Cloaked != active)
@@ -153,8 +164,17 @@ modded class PlayerBase
 		}
 	}
 
+	override void OnItemInHandsChanged()
+	{
+		super.OnItemInHandsChanged();
+		if (GetGame().IsServer() && DZ_WS_PredatorCloak.DEACTIVATE_WHILE_HOLDING_FIREARM && DZ_WS_IsCloaked() && DZ_WS_HasFirearmInHands())
+			DZ_WS_SetCloaked(false);
+	}
+
 	override void OnScheduledTick(float deltaTime)
 	{
+		if (g_Game.IsServer() && DZ_WS_PredatorCloak.DEACTIVATE_WHILE_HOLDING_FIREARM && DZ_WS_IsCloaked() && DZ_WS_HasFirearmInHands())
+			DZ_WS_SetCloaked(false);
 		if (g_Game.IsServer() && m_Environment)
 		{
 			m_Environment.DZ_WS_SetClimatePower(0);
