@@ -9,6 +9,7 @@ class DZ_WS_PredatorVisualPart
 	static const string TEXTURE = "#(argb,8,8,3)color(1,1,1,1,CO)";
 	static const bool EXPERIMENTAL_CLOAK_UNKNOWN_ORIGINALS = true;
 	static const bool EXPERIMENTAL_CLOAK_INVISIBLE_FALLBACK = false;
+	static const bool EXPERIMENTAL_CLOAK_MATERIAL_DIAGNOSTIC = true;
 	protected static ref set<string> m_ReportedTypes;
 	protected static ref set<string> m_UnverifiedRestoreTypes;
 	protected static ref set<string> m_FallbackReportedTypes;
@@ -24,12 +25,15 @@ class DZ_WS_PredatorVisualPart
 	ref array<bool> m_TextureOwned = new array<bool>;
 	protected bool m_InvisibilityFallback;
 	protected bool m_FallbackOwned;
+	protected bool m_IsCloakPart;
+	protected ref set<string> m_ReportedCloakMaterials;
 
 	void DZ_WS_PredatorVisualPart(EntityAI entity, string material, bool preserveTexture, string texture = TEXTURE, bool requireOriginals = false, string fallbackSelection = "", string fallbackMaterial = "", string fallbackTexture = "", bool forceInvisible = false)
 	{
 		m_Entity = entity;
 		m_AppliedMaterial = material;
 		m_AppliedTexture = texture;
+		m_IsCloakPart = requireOriginals;
 		if (forceInvisible)
 		{
 			m_InvisibilityFallback = true;
@@ -88,6 +92,8 @@ class DZ_WS_PredatorVisualPart
 					entity.SetObjectMaterial(i, material);
 					string partialMaterial = entity.GetObjectMaterial(i);
 					partialMaterialOwned = partialMaterial != "" && partialMaterial != previousMaterial;
+					if (partialMaterialOwned)
+						ReportCloakMaterial(i, material, partialMaterial);
 					if (!partialMaterialOwned)
 					{
 						entity.SetObjectMaterial(i, previousMaterial);
@@ -136,6 +142,19 @@ class DZ_WS_PredatorVisualPart
 			m_MaterialOwned.Insert(materialOwned);
 			m_TextureOwned.Insert(textureOwned);
 		}
+	}
+
+	protected void ReportCloakMaterial(int selection, string requested, string observed)
+	{
+		if (!EXPERIMENTAL_CLOAK_MATERIAL_DIAGNOSTIC || !m_IsCloakPart || !PlayerBase.Cast(m_Entity))
+			return;
+		if (!m_ReportedCloakMaterials)
+			m_ReportedCloakMaterials = new set<string>;
+		if (m_ReportedCloakMaterials.Find(requested) != -1)
+			return;
+		m_ReportedCloakMaterials.Insert(requested);
+		bool localPlayer = m_Entity == GetGame().GetPlayer();
+		Print(string.Format("[DZ_WS_Predator] Cloak material diagnostic: local=%1 selection=%2 requested=%3 observed=%4", localPlayer, selection, requested, observed));
 	}
 
 	protected static void ReportUnsupported(EntityAI entity)
@@ -192,7 +211,10 @@ class DZ_WS_PredatorVisualPart
 				m_Entity.SetObjectMaterial(i, material);
 				string observed = m_Entity.GetObjectMaterial(i);
 				if (observed != "" && observed != m_ObservedMaterials[i])
+				{
 					m_ObservedMaterials[i] = observed;
+					ReportCloakMaterial(i, material, observed);
+				}
 				else
 				{
 					m_Entity.SetObjectMaterial(i, m_Materials[i]);

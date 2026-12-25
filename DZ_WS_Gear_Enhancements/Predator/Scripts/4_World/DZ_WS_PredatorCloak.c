@@ -35,7 +35,7 @@ modded class Weapon_Base
 
 class DZ_WS_PredatorCloakHeatHaze extends PointLightBase
 {
-	static const bool EXPERIMENTAL_VISIBLE_LIGHT_DIAGNOSTIC = true;
+	static const bool EXPERIMENTAL_VISIBLE_LIGHT_DIAGNOSTIC = false;
 
 	void DZ_WS_PredatorCloakHeatHaze()
 	{
@@ -98,6 +98,10 @@ class DZ_WS_PredatorCloakHiddenHands
 {
 	PlayerBase m_Player;
 	protected bool m_Owned;
+	protected bool m_DZ_WS_HasReportedHandState;
+	protected bool m_DZ_WS_LastAccessorHidden;
+	protected bool m_DZ_WS_LastWeaponVisible;
+	protected string m_DZ_WS_LastWeaponType;
 
 	void DZ_WS_PredatorCloakHiddenHands(PlayerBase player)
 	{
@@ -109,13 +113,39 @@ class DZ_WS_PredatorCloakHiddenHands
 		if (!m_Player || m_Player.ToDelete())
 			return;
 		HumanItemAccessor accessor = m_Player.GetItemAccessor();
-		if (!accessor || accessor.IsItemInHandsHidden())
+		EntityAI held = m_Player.GetEntityInHands();
+		if (!held || !held.IsWeapon())
 			return;
-		accessor.HideItemInHands(true);
-		if (accessor.IsItemInHandsHidden())
-			m_Owned = true;
-		else
-			Error("[DZ_WS_Predator] Could not hide remote player's held weapon");
+		if (!accessor)
+		{
+			ReportHandState(held, false);
+			return;
+		}
+
+		bool alreadyHidden = accessor.IsItemInHandsHidden();
+		if (!alreadyHidden)
+		{
+			accessor.HideItemInHands(true);
+			if (accessor.IsItemInHandsHidden())
+				m_Owned = true;
+			else
+				Error("[DZ_WS_Predator] Could not hide remote player's held weapon");
+		}
+		ReportHandState(held, accessor.IsItemInHandsHidden());
+	}
+
+	protected void ReportHandState(EntityAI held, bool accessorHidden)
+	{
+		bool weaponVisible = held.IsFlagSet(EntityFlags.VISIBLE);
+		string weaponType = held.GetType();
+		if (m_DZ_WS_HasReportedHandState && m_DZ_WS_LastWeaponType == weaponType && m_DZ_WS_LastAccessorHidden == accessorHidden && m_DZ_WS_LastWeaponVisible == weaponVisible)
+			return;
+
+		Print(string.Format("[DZ_WS_Predator] Remote held weapon state: type=%1 accessorHidden=%2 entityVisible=%3", weaponType, accessorHidden, weaponVisible));
+		m_DZ_WS_HasReportedHandState = true;
+		m_DZ_WS_LastWeaponType = weaponType;
+		m_DZ_WS_LastAccessorHidden = accessorHidden;
+		m_DZ_WS_LastWeaponVisible = weaponVisible;
 	}
 
 	void Restore()
@@ -126,6 +156,8 @@ class DZ_WS_PredatorCloakHiddenHands
 		if (accessor && accessor.IsItemInHandsHidden() && !m_Player.IsSwimming() && !m_Player.IsClimbingLadder() && !m_Player.IsInVehicle() && !m_Player.AnimCommandCheck(HumanMoveCommandID.CommandSwim | HumanMoveCommandID.CommandLadder | HumanMoveCommandID.CommandVehicle))
 			accessor.HideItemInHands(false);
 		m_Owned = false;
+		m_DZ_WS_HasReportedHandState = false;
+		m_DZ_WS_LastWeaponType = "";
 	}
 }
 
@@ -134,8 +166,11 @@ class DZ_WS_PredatorCloakVisuals
 	static const float RANGE = 200;
 	static const bool EXPERIMENTAL_STRONGER_HAZE = true;
 	static const bool EXPERIMENTAL_WAVE_SURFACE = true;
+	static const bool EXPERIMENTAL_AB_COLOR_DIAGNOSTIC = true;
 	static const string MATERIAL_A = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorCloakA.rvmat";
 	static const string MATERIAL_B = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorCloakB.rvmat";
+	static const string MATERIAL_DIAGNOSTIC_A = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorDiagnosticA.rvmat";
+	static const string MATERIAL_DIAGNOSTIC_B = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorDiagnosticB.rvmat";
 	static const string MATERIAL_WAVE_0 = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorWave0.rvmat";
 	static const string MATERIAL_WAVE_1 = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorWave1.rvmat";
 	static const string MATERIAL_WAVE_2 = "DZ_WS_Gear_Enhancements\\Predator\\Data\\Cloak\\PredatorWave2.rvmat";
@@ -233,6 +268,13 @@ class DZ_WS_PredatorCloakVisuals
 		}
 		else if (m_Flicker)
 			material = MATERIAL_B;
+		if (!EXPERIMENTAL_WAVE_SURFACE && EXPERIMENTAL_AB_COLOR_DIAGNOSTIC)
+		{
+			if (m_Flicker)
+				material = MATERIAL_DIAGNOSTIC_B;
+			else
+				material = MATERIAL_DIAGNOSTIC_A;
+		}
 		for (int i = m_Parts.Count() - 1; i >= 0; i--)
 		{
 			if (!m_Parts[i].m_Entity || visuals.Find(m_Parts[i].m_Entity) == -1)
