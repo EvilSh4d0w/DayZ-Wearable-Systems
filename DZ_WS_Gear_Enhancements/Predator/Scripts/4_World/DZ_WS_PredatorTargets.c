@@ -27,6 +27,7 @@ class DZ_WS_PredatorVisualPart
 	protected bool m_FallbackOwned;
 	protected bool m_IsCloakPart;
 	protected ref set<string> m_ReportedCloakMaterials;
+	protected ref set<string> m_ReportedCloakTextures;
 
 	void DZ_WS_PredatorVisualPart(EntityAI entity, string material, bool preserveTexture, string texture = TEXTURE, bool requireOriginals = false, string fallbackSelection = "", string fallbackMaterial = "", string fallbackTexture = "", bool forceInvisible = false)
 	{
@@ -167,6 +168,18 @@ class DZ_WS_PredatorVisualPart
 		Error("[DZ_WS_Predator] Cannot track visual override on " + entity.GetType());
 	}
 
+	protected void ReportCloakTexture(int selection, string requested, string observed)
+	{
+		if (!EXPERIMENTAL_CLOAK_MATERIAL_DIAGNOSTIC || !m_IsCloakPart || !PlayerBase.Cast(m_Entity))
+			return;
+		if (!m_ReportedCloakTextures)
+			m_ReportedCloakTextures = new set<string>;
+		if (m_ReportedCloakTextures.Find(requested) != -1)
+			return;
+		m_ReportedCloakTextures.Insert(requested);
+		Print(string.Format("[DZ_WS_Predator] Cloak texture diagnostic: local=%1 selection=%2 requested=%3 observed=%4", m_Entity == GetGame().GetPlayer(), selection, requested, observed));
+	}
+
 	protected static void ReportUnverifiedRestore(EntityAI entity)
 	{
 		if (!m_UnverifiedRestoreTypes)
@@ -200,6 +213,19 @@ class DZ_WS_PredatorVisualPart
 		}
 	}
 
+	void ReassertOwnedInvisibility()
+	{
+		if (!m_InvisibilityFallback || !m_FallbackOwned || !m_Entity || m_Entity.ToDelete())
+			return;
+
+		bool wasVisible = m_Entity.IsFlagSet(EntityFlags.VISIBLE);
+		m_Entity.SetInvisible(true);
+		if (wasVisible)
+			m_Entity.OnInvisibleSet(true);
+		if (m_Entity.IsFlagSet(EntityFlags.VISIBLE))
+			ReportUnsupported(m_Entity);
+	}
+
 	void SetMaterial(string material)
 	{
 		if (!m_Entity || m_Entity.ToDelete() || material == m_AppliedMaterial)
@@ -224,6 +250,32 @@ class DZ_WS_PredatorVisualPart
 			}
 		}
 		m_AppliedMaterial = material;
+	}
+
+	void SetTexture(string texture)
+	{
+		if (!m_Entity || m_Entity.ToDelete() || texture == m_AppliedTexture)
+			return;
+		for (int i = 0; i < m_Textures.Count(); i++)
+		{
+			if (m_TextureOwned[i] && m_Entity.GetObjectTexture(i) == m_ObservedTextures[i])
+			{
+				m_Entity.SetObjectTexture(i, texture);
+				string observed = m_Entity.GetObjectTexture(i);
+				if (observed != "" && observed != m_ObservedTextures[i])
+				{
+					m_ObservedTextures[i] = observed;
+					ReportCloakTexture(i, texture, observed);
+				}
+				else
+				{
+					m_Entity.SetObjectTexture(i, m_Textures[i]);
+					m_TextureOwned[i] = false;
+					ReportUnsupported(m_Entity);
+				}
+			}
+		}
+		m_AppliedTexture = texture;
 	}
 
 	void RefreshCloak()
