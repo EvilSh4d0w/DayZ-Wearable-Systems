@@ -281,7 +281,7 @@ class DZ_WS_PredatorCloakVisuals
 		if (EXPERIMENTAL_ANIMATED_CLOAK_TEXTURE && EXPERIMENTAL_WAVE_SURFACE)
 		{
 			m_TextureTimer += delta;
-			if (m_TextureTimer >= 0.15)
+			if (m_TextureTimer >= 0.3)
 			{
 				m_TextureTimer = 0;
 				m_TextureFrame = (m_TextureFrame + 1) % 8;
