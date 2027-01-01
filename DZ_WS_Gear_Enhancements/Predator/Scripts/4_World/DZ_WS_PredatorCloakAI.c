@@ -5,6 +5,7 @@ class DZ_WS_PredatorCloakAI
 	static const bool EXPERIMENTAL_AI_TRANSITION_DIAGNOSTIC = true;
 	static const bool EXPERIMENTAL_PLAYER_NOISE_DIAGNOSTIC = true;
 	static const bool EXPERIMENTAL_CLOAK_NOISE_SUPPRESSION = true;
+	static const float CLOAK_NOISE_FACTOR = 0.25;
 	static const float NO_BONUS_DISTANCE = 2.5;
 	static const float FULL_BONUS_DISTANCE = 10.0;
 	static const float FULL_BONUS_FACTOR = 0.25;
@@ -32,7 +33,7 @@ class DZ_WS_PredatorCloakAI
 		return 1.0 - bonus * (1.0 - FULL_BONUS_FACTOR);
 	}
 
-	static bool SuppressNoise(bool server, bool cloaked)
+	static bool DampenNoise(bool server, bool cloaked)
 	{
 		return EXPERIMENTAL_CLOAK_NOISE_SUPPRESSION && server && cloaked;
 	}
@@ -130,7 +131,7 @@ modded class PlayerBase
 	protected string m_DZ_WS_NoiseKind = "none";
 	protected float m_DZ_WS_NoiseOriginal;
 	protected float m_DZ_WS_NoiseEffective;
-	protected int m_DZ_WS_BlockedNoises;
+	protected int m_DZ_WS_DampenedNoises;
 	protected int m_DZ_WS_CloakChangedAt;
 	protected string m_DZ_WS_AnimationNoiseKind;
 	protected bool m_DZ_WS_ReportedHostedNoise;
@@ -154,9 +155,11 @@ modded class PlayerBase
 
 	override void AddNoise(NoiseParams noisePar, float noiseMultiplier = 1.0)
 	{
-		bool suppressed = DZ_WS_PredatorCloakAI.SuppressNoise(GetGame().IsServer(), DZ_WS_IsCloaked());
-		if (!suppressed)
-			super.AddNoise(noisePar, noiseMultiplier);
+		bool dampened = DZ_WS_PredatorCloakAI.DampenNoise(GetGame().IsServer(), DZ_WS_IsCloaked());
+		float effectiveMultiplier = noiseMultiplier;
+		if (dampened)
+			effectiveMultiplier *= DZ_WS_PredatorCloakAI.CLOAK_NOISE_FACTOR;
+		super.AddNoise(noisePar, effectiveMultiplier);
 		if (!GetGame().IsServer() || !noisePar)
 			return;
 
@@ -164,12 +167,9 @@ modded class PlayerBase
 		m_DZ_WS_NoiseTime = now;
 		m_DZ_WS_NoiseKind = DZ_WS_GetNoiseKind(noisePar);
 		m_DZ_WS_NoiseOriginal = noiseMultiplier;
-		m_DZ_WS_NoiseEffective = noiseMultiplier;
-		if (suppressed)
-		{
-			m_DZ_WS_NoiseEffective = 0;
-			m_DZ_WS_BlockedNoises++;
-		}
+		m_DZ_WS_NoiseEffective = effectiveMultiplier;
+		if (dampened)
+			m_DZ_WS_DampenedNoises++;
 		if (!DZ_WS_PredatorCloakAI.EXPERIMENTAL_PLAYER_NOISE_DIAGNOSTIC || !DZ_WS_PredatorCloakAI.IsDiagnosticPlayer(this))
 			return;
 		if (now < m_DZ_WS_NextNoiseDiagnostic)
@@ -178,7 +178,7 @@ modded class PlayerBase
 			return;
 		}
 		m_DZ_WS_NextNoiseDiagnostic = now + 1000;
-		string noise = string.Format(" kind=%1 original=%2 effective=%3 blockedTotal=%4 suppressedSinceLast=%5", m_DZ_WS_NoiseKind, noiseMultiplier, m_DZ_WS_NoiseEffective, m_DZ_WS_BlockedNoises, m_DZ_WS_SuppressedNoiseDiagnostics);
+		string noise = string.Format(" kind=%1 original=%2 effective=%3 dampenedTotal=%4 suppressedSinceLast=%5", m_DZ_WS_NoiseKind, noiseMultiplier, m_DZ_WS_NoiseEffective, m_DZ_WS_DampenedNoises, m_DZ_WS_SuppressedNoiseDiagnostics);
 		Print(string.Format("[DZ_WS_Predator] AI noise source: timeMs=%1 player=%2 cloaked=%3", now, DZ_WS_GetAIDiagnosticId(), DZ_WS_IsCloaked()) + noise);
 		m_DZ_WS_SuppressedNoiseDiagnostics = 0;
 	}
@@ -204,7 +204,7 @@ modded class PlayerBase
 
 	override void ProcessSoundEvent(string pEventType, string pUserString, int pUserInt)
 	{
-		if (DZ_WS_PredatorCloakAI.SuppressNoise(GetGame().IsServer(), DZ_WS_IsCloaked()) && GetGame().IsDedicatedServer())
+		if (DZ_WS_PredatorCloakAI.DampenNoise(GetGame().IsServer(), DZ_WS_IsCloaked()) && GetGame().IsDedicatedServer())
 		{
 			DayZPlayerType type = GetDayZPlayerType();
 			DayZPlayerTypeAnimTable table;
@@ -222,10 +222,10 @@ modded class PlayerBase
 			}
 			return;
 		}
-		if (DZ_WS_PredatorCloakAI.SuppressNoise(GetGame().IsServer(), DZ_WS_IsCloaked()) && !m_DZ_WS_ReportedHostedNoise)
+		if (DZ_WS_PredatorCloakAI.DampenNoise(GetGame().IsServer(), DZ_WS_IsCloaked()) && !m_DZ_WS_ReportedHostedNoise)
 		{
 			m_DZ_WS_ReportedHostedNoise = true;
-			Print("[DZ_WS_Predator] AI noise suppression limitation: hosted-server animation sound path is unchanged");
+			Print("[DZ_WS_Predator] AI noise damping limitation: hosted-server animation sound path is unchanged");
 		}
 		super.ProcessSoundEvent(pEventType, pUserString, pUserInt);
 	}
@@ -246,7 +246,7 @@ modded class PlayerBase
 	{
 		m_DZ_WS_CloakChangedAt = GetGame().GetTime();
 		if (DZ_WS_PredatorCloakAI.EXPERIMENTAL_AI_TRANSITION_DIAGNOSTIC)
-			Print(string.Format("[DZ_WS_Predator] AI cloak change: timeMs=%1 player=%2 active=%3 noiseSuppression=%4", m_DZ_WS_CloakChangedAt, DZ_WS_GetAIDiagnosticId(), active, DZ_WS_PredatorCloakAI.SuppressNoise(true, active)));
+			Print(string.Format("[DZ_WS_Predator] AI cloak change: timeMs=%1 player=%2 active=%3 noiseDamping=%4", m_DZ_WS_CloakChangedAt, DZ_WS_GetAIDiagnosticId(), active, DZ_WS_PredatorCloakAI.DampenNoise(true, active)));
 	}
 
 	string DZ_WS_GetNoiseDiagnostic(int now)
@@ -263,7 +263,7 @@ modded class PlayerBase
 			else
 				m_DZ_WS_EnvironmentNoise = "unavailable";
 		}
-		string noise = string.Format(" noiseAgeMs=%1 noiseKind=%2 noiseOriginal=%3 noiseEffective=%4 blockedTotal=%5", age, m_DZ_WS_NoiseKind, m_DZ_WS_NoiseOriginal, m_DZ_WS_NoiseEffective, m_DZ_WS_BlockedNoises);
+		string noise = string.Format(" noiseAgeMs=%1 noiseKind=%2 noiseOriginal=%3 noiseEffective=%4 dampenedTotal=%5", age, m_DZ_WS_NoiseKind, m_DZ_WS_NoiseOriginal, m_DZ_WS_NoiseEffective, m_DZ_WS_DampenedNoises);
 		return noise + string.Format(" cloakChangedAt=%1 environmentNoiseReduction=%2", m_DZ_WS_CloakChangedAt, m_DZ_WS_EnvironmentNoise);
 	}
 }
