@@ -5,7 +5,8 @@ class DZ_WS_PredatorCloakAI
 	static const bool EXPERIMENTAL_AI_TRANSITION_DIAGNOSTIC = true;
 	static const bool EXPERIMENTAL_PLAYER_NOISE_DIAGNOSTIC = true;
 	static const bool EXPERIMENTAL_CLOAK_NOISE_SUPPRESSION = true;
-	static const float FULL_BONUS_DISTANCE = 15.0;
+	static const float NO_BONUS_DISTANCE = 2.5;
+	static const float FULL_BONUS_DISTANCE = 10.0;
 	static const float FULL_BONUS_FACTOR = 0.25;
 	static const float DIAGNOSTIC_RANGE = 60.0;
 	protected static int s_NextPlayerDiagnosticId;
@@ -25,18 +26,9 @@ class DZ_WS_PredatorCloakAI
 		return s_NextInfectedDiagnosticId;
 	}
 
-	static float GetVisionFactor(float distance, HumanMovementState state)
+	static float GetVisionFactor(float distance)
 	{
-		float nearDistance = 5.0;
-		int movement = AITargetCallbacksPlayer.StanceToMovementIdxTranslation(state);
-		if (movement == DayZPlayerConstants.MOVEMENTIDX_IDLE)
-			nearDistance = 0.5;
-		else if (movement == DayZPlayerConstants.MOVEMENTIDX_RUN || movement == DayZPlayerConstants.MOVEMENTIDX_SPRINT || movement == DayZPlayerConstants.MOVEMENTIDX_CROUCH_RUN)
-			nearDistance = 10.0;
-		else if (state.m_iStanceIdx == DayZPlayerConstants.STANCEIDX_CROUCH || state.m_iStanceIdx == DayZPlayerConstants.STANCEIDX_RAISEDCROUCH || state.IsInProne() || state.IsInRaisedProne())
-			nearDistance = 2.0;
-
-		float bonus = Math.Clamp((distance - nearDistance) / (FULL_BONUS_DISTANCE - nearDistance), 0.0, 1.0);
+		float bonus = Math.Clamp((distance - NO_BONUS_DISTANCE) / (FULL_BONUS_DISTANCE - NO_BONUS_DISTANCE), 0.0, 1.0);
 		return 1.0 - bonus * (1.0 - FULL_BONUS_FACTOR);
 	}
 
@@ -109,7 +101,7 @@ class DZ_WS_PredatorAIPairDiagnostic
 	void Remember(string snapshot)
 	{
 		if (m_Recent.Count() >= 10)
-			m_Recent.Remove(0);
+			m_Recent.RemoveOrdered(0);
 		m_Recent.Insert(snapshot);
 	}
 
@@ -378,11 +370,13 @@ modded class ZombieBase
 		bool cloaked = player.DZ_WS_IsCloaked();
 		bool alerted = controller.IsAlerted();
 		int alert = controller.GetAlertLevel();
+		string directionDiagnostic = DZ_WS_GetDirectionDiagnostic(player, controller);
 		bool changed = !initial && (mind != pair.m_LastMind || target != pair.m_LastTarget || cloaked != pair.m_LastCloaked || alerted != pair.m_LastAlerted || alert != pair.m_LastAlert);
 		if (changed)
 		{
 			string pending = string.Format("timeMs=%1 mindBefore=%2 mindNow=%3 targetBefore=%4 targetNow=%5", now, pair.m_LastMind, mind, DZ_WS_TargetLabel(pair.m_LastTarget, player), DZ_WS_TargetLabel(target, player));
 			pending += string.Format(" cloakedBefore=%1 cloakedNow=%2 alertBefore=%3 alertNow=%4", pair.m_LastCloaked, cloaked, pair.m_LastAlert, alert);
+			pending += string.Format(" distance=%1m", vector.Distance(GetPosition(), player.GetPosition())) + directionDiagnostic;
 			pair.RememberTransition(pending);
 		}
 		if (target == player && pair.m_FirstPlayerTargetAt < 0)
@@ -395,10 +389,15 @@ modded class ZombieBase
 		if (pair.m_VisionCalls > 0)
 			visionAge = now - pair.m_VisionTime;
 		string context = string.Format(" distance=%1m cloaked=%2 stance=%3 movement=%4 command=%5", vector.Distance(GetPosition(), player.GetPosition()), cloaked, movement.m_iStanceIdx, movement.m_iMovement, command);
+		float currentVisionFactor = 1.0;
+		if (cloaked && DZ_WS_PredatorCloakAI.EXPERIMENTAL_INFECTED_VISION)
+			currentVisionFactor = DZ_WS_PredatorCloakAI.GetVisionFactor(vector.Distance(GetPosition(), player.GetPosition()));
+		context += string.Format(" currentVisionFactor=%1", currentVisionFactor);
 		string snapshot = string.Format("timeMs=%1 mind=%2 target=%3 alert=%4 alertIn=%5", now, mind, DZ_WS_TargetLabel(target, player), alert, controller.GetAlertInLevel()) + context;
 		if (changed)
 			snapshot += string.Format(" changed=1 mindBefore=%1 targetBefore=%2", pair.m_LastMind, DZ_WS_TargetLabel(pair.m_LastTarget, player));
 		snapshot += string.Format(" visionAgeMs=%1 baseline=%2 factor=%3 result=%4", visionAge, pair.m_VisionBaseline, pair.m_VisionFactor, pair.m_VisionResult);
+		snapshot += directionDiagnostic;
 		snapshot += player.DZ_WS_GetNoiseDiagnostic(now);
 		pair.Remember(snapshot);
 		bool report = initial || (pair.m_PendingTransitions > 0 && now - pair.m_LastReport >= 1000) || now - pair.m_LastReport >= 5000;
@@ -422,7 +421,7 @@ modded class ZombieBase
 				eligibilityAge = now - pair.m_EligibilityTime;
 			}
 			Print(string.Format("[DZ_WS_Predator] AI hooks: infected=%1 player=%2 visionCalls=%3 eligibilityCalls=%4 eligible=%5 eligibilityAgeMs=%6", DZ_WS_GetAIDiagnosticId(), player.DZ_WS_GetAIDiagnosticId(), pair.m_VisionCalls, pair.m_EligibilityCalls, eligibility, eligibilityAge));
-			DZ_WS_ReportGeometry(player, controller);
+			DZ_WS_ReportGeometry(player, controller, now, directionDiagnostic);
 			int year, month, day, hour, minute;
 			GetGame().GetWorld().GetDate(year, month, day, hour, minute);
 			Weather weather = GetGame().GetWeather();
@@ -444,12 +443,33 @@ modded class ZombieBase
 		pair.m_HasSnapshot = true;
 	}
 
-	protected void DZ_WS_ReportGeometry(PlayerBase player, DayZInfectedInputController controller)
+	protected string DZ_WS_GetDirectionDiagnostic(PlayerBase player, DayZInfectedInputController controller)
 	{
 		vector direction = player.GetPosition() - GetPosition();
+		string facingDot = "unavailable";
+		string lookDot = "unavailable";
+		vector bodyDirection = GetDirection();
+		vector lookDirection = controller.GetLookAtDirectionWS();
 		if (direction.Length() > 0)
+		{
 			direction.Normalize();
-		float facingDot = vector.Dot(GetDirection(), direction);
+			if (bodyDirection.Length() > 0)
+			{
+				bodyDirection.Normalize();
+				facingDot = Math.Clamp(vector.Dot(bodyDirection, direction), -1.0, 1.0).ToString();
+			}
+			if (controller.IsLookAtEnabled() && lookDirection.Length() > 0)
+			{
+				vector normalizedLook = lookDirection;
+				normalizedLook.Normalize();
+				lookDot = Math.Clamp(vector.Dot(normalizedLook, direction), -1.0, 1.0).ToString();
+			}
+		}
+		return string.Format(" bodyDirection=%1 facingDot=%2 lookEnabled=%3 lookDirection=%4 lookDot=%5", bodyDirection, facingDot, controller.IsLookAtEnabled(), lookDirection, lookDot);
+	}
+
+	protected void DZ_WS_ReportGeometry(PlayerBase player, DayZInfectedInputController controller, int now, string directionDiagnostic)
+	{
 		vector from = GetPosition() + "0 1.6 0";
 		vector to = player.GetPosition() + "0 1 0";
 		int bone = player.GetBoneIndexByName("Spine3");
@@ -474,9 +494,9 @@ modded class ZombieBase
 					ray = first.GetType();
 			}
 		}
-		string geometry = string.Format(" position=%1 orientation=%2 facingDot=%3 approximateChestRay=%4", GetPosition(), GetOrientation(), facingDot, ray);
-		string movement = string.Format(" speed=%1 turnSpeed=%2 heading=%3 lookEnabled=%4 lookDirection=%5", controller.GetMovementSpeed(), controller.GetTurnSpeed(), controller.GetHeading(), controller.IsLookAtEnabled(), controller.GetLookAtDirectionWS());
-		Print(string.Format("[DZ_WS_Predator] AI geometry: infected=%1 player=%2 health=%3", DZ_WS_GetAIDiagnosticId(), player.DZ_WS_GetAIDiagnosticId(), GetHealth("", "Health")) + geometry + movement);
+		string geometry = string.Format(" position=%1 orientation=%2 approximateChestRay=%3", GetPosition(), GetOrientation(), ray);
+		string movement = string.Format(" speed=%1 turnSpeed=%2 heading=%3", controller.GetMovementSpeed(), controller.GetTurnSpeed(), controller.GetHeading());
+		Print(string.Format("[DZ_WS_Predator] AI geometry: timeMs=%1 infected=%2 player=%3 health=%4", now, DZ_WS_GetAIDiagnosticId(), player.DZ_WS_GetAIDiagnosticId(), GetHealth("", "Health")) + geometry + directionDiagnostic + movement);
 	}
 
 	protected void DZ_WS_ReportInfectedConfig()
@@ -487,9 +507,10 @@ modded class ZombieBase
 			GetGame().ConfigGetText(path, template);
 		if (template == "")
 			template = "unavailable";
-		string behaviour = "CfgAIBehaviours " + template;
+		string behaviour = "CfgAIBehaviours " + template + " TargetSystemDZBase";
 		string vision = string.Format(" visionRangeMin=%1 visionRangeMax=%2 visionCloseRange=%3 visionProximityRange=%4", DZ_WS_PredatorCloakAI.ConfigValue(behaviour + " visionRangeMin"), DZ_WS_PredatorCloakAI.ConfigValue(behaviour + " visionRangeMax"), DZ_WS_PredatorCloakAI.ConfigValue(behaviour + " visionCloseRange"), DZ_WS_PredatorCloakAI.ConfigValue(behaviour + " visionProximityRange"));
-		Print(string.Format("[DZ_WS_Predator] AI config: infected=%1 class=%2 template=%3 agentAvailable=%4", DZ_WS_GetAIDiagnosticId(), GetType(), template, GetAIAgent() != null) + vision);
+		vision += string.Format(" visionFov=%1 visionPeripheralFov=%2 visionPeripheralRangeMin=%3 visionPeripheralRangeMax=%4", DZ_WS_PredatorCloakAI.ConfigValue(behaviour + " visionFov"), DZ_WS_PredatorCloakAI.ConfigValue(behaviour + " visionPeripheralFov"), DZ_WS_PredatorCloakAI.ConfigValue(behaviour + " visionPeripheralRangeMin"), DZ_WS_PredatorCloakAI.ConfigValue(behaviour + " visionPeripheralRangeMax"));
+		Print(string.Format("[DZ_WS_Predator] AI config: infected=%1 class=%2 template=%3 agentAvailable=%4", DZ_WS_GetAIDiagnosticId(), GetType(), template, GetAIAgent() != null) + " visionConfigPath=" + behaviour + vision);
 	}
 
 	override void EEKilled(Object killer)
@@ -550,12 +571,10 @@ modded class AITargetCallbacksPlayer
 			return baseline;
 		}
 
-		HumanMovementState state = new HumanMovementState;
-		m_DZ_WS_CloakPlayer.GetMovementState(state);
 		float distance = vector.Distance(m_DZ_WS_CloakPlayer.GetPosition(), infected.GetPosition());
 		float factor = 1.0;
 		if (applyFactor)
-			factor = DZ_WS_PredatorCloakAI.GetVisionFactor(distance, state);
+			factor = DZ_WS_PredatorCloakAI.GetVisionFactor(distance);
 		if (report)
 		{
 			ZombieBase zombie = ZombieBase.Cast(infected);
